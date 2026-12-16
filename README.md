@@ -5,27 +5,21 @@ Local source of truth is Drift/SQLite on-device; a private Golang VPS
 REST API is only a sync/backup/AI-analysis peer — the app is fully
 usable with no network.
 
-> Tahap 1: project structure, dependencies, Drift schema, DAOs,
-> core constants/utils, and unit tests.
-> Tahap 2 (this commit): `SessionManager` (sliding 7-day session),
-> `DioClient` + auth interceptor, `SyncService` (push/pull LWW + photo
-> upload queue), `GoogleAuthService`, minimal login screen, session gate.
-> Backend contract: `docs/backend-api-contract.md`.
-> Tahap 3: `ActiveWorkoutScreen` (+ rest timer, overload badge) and
-> `NutritionDashboardScreen`.
+> Tahap 1–3 tersedia: database offline-first, autentikasi dan sinkronisasi,
+> shell Beranda/Latihan/Nutrisi, pencatatan workout dan nutrisi, grafik
+> progres, serta antrean analisis foto makanan. Kontrak backend:
+> `docs/backend-api-contract.md`.
 
 ## Run it (first time)
 
 ```powershell
-# If android/ ios/ platforms are missing (fresh clone of the lib-only tree):
-flutter create --project-name repbite .
-
 flutter pub get
 # Generate Drift code (app_database.g.dart, *.g.dart for DAOs).
 # Required after every schema change — generated files are then committed.
 dart run build_runner build --delete-conflicting-outputs
 
-flutter test   # pure-logic + in-memory Drift tests
+flutter analyze
+flutter test
 
 flutter run `
   --dart-define=BASE_URL=https://<vps-host> `
@@ -60,12 +54,42 @@ lib/
     utils/                   dates, volume/1RM math, progressive-overload logic, UUIDs
   features/
     auth/                    GoogleAuthService, AuthRepository, LoginScreen, AuthController
-    workout/                 data (DTOs/repos) · domain · presentation (Stage 3)
-    nutrition/               data · domain · presentation (Stage 3)
-    home/
+    workout/                 offline workout service, templates, active session, rest timer, progress
+    nutrition/               logging/photo services, presets, targets, daily dashboard
+    home/                    Beranda + persistent bottom navigation shell
   shared/                    theme + reusable widgets
 test/                        pure-logic tests + in-memory Drift tests
 ```
+
+### Stage 3 behavior
+
+- **Navigation:** authenticated users land on Beranda and can switch between
+  Beranda, Latihan, and Nutrisi without losing each tab's current state.
+- **Workout:** create/edit splits, workout days, and exercises; start or resume
+  a session; log sets offline; use the rest timer and progressive-overload
+  suggestions; review volume and estimated 1RM progress.
+- **Nutrition:** log meals manually or from a one-tap preset; edit daily
+  calorie/macro targets; review totals by local calendar day. Presets retain
+  serving-based macros and usage ranking.
+- **Photo queue:** camera/gallery images are compressed to JPEG (at most
+  800×800, quality 75) and stored under app documents before a `pending_photo`
+  row is created. Offline photos remain queued until the backend analyzes
+  them. iOS camera and photo-library usage descriptions are included.
+- **Development seed:** the first authenticated debug launch seeds a sample
+  workout split, exercises, nutrition presets, and daily targets. It is
+  idempotent, stays local (not queued for VPS sync), and is not run in
+  release builds.
+
+## Post-release roadmap
+
+1. **Onboarding and personalization:** collect user preferences and help
+   configure training and nutrition targets.
+2. **Progress insights:** expand historical charts and provide period-based
+   workout and macro summaries.
+3. **Reliability and polish:** improve sync diagnostics/retry visibility,
+   accessibility, localization, and end-to-end testing on Android and iOS.
+4. **Release readiness:** validate production OAuth/backend configuration,
+   privacy disclosures, app-store metadata, and backup/recovery procedures.
 
 ## Sync contract baked into every table
 
@@ -130,13 +154,17 @@ codegen changes.
   `pending_photo` — the "Menunggu koneksi untuk analisis AI" badge and the
   next-cycle retry both keep working. Only 401 aborts the cycle.
 
-## Verified / not verified
+## Tests
 
-Written against Drift 2.27 / Riverpod 2.6 / Dio 5.8 / google_sign_in 6.2
-APIs. This workspace had no Flutter SDK, so `build_runner` codegen and
-`flutter test` could not be executed here — run the commands above
-locally; codegen `--delete-conflicting-outputs` regenerates
-`app_database.g.dart` + DAO mixins that are intentionally not hand-written.
-New tests: session window boundaries, Dio interceptor header/401 wipe,
-auth exchange + Google cancellation, sync mappers/AI parsing, and a
-scripted full sync cycle (push → photo → pull LWW).
+`flutter test` covers pure-logic behavior, in-memory Drift persistence,
+session expiry, auth/network behavior, sync mappings and cycle behavior,
+workout calculations, and nutrition logging/queue behavior. On Windows,
+ensure a compatible `sqlite3.dll` is on `PATH` when running tests that use
+Drift's native in-memory database.
+
+Run `flutter analyze` and `flutter test` before release. Regenerate Drift
+output after schema changes using:
+
+```powershell
+dart run build_runner build --delete-conflicting-outputs
+```

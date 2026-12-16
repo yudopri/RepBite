@@ -29,8 +29,8 @@ class Exercises extends Table {
 
   /// Jump suggested by the overload badge once every set hits
   /// [targetRepsMax]. Default 2.5 kg (see AppConstants).
-  RealColumn get weightIncrementKg =>
-      real().withDefault(const Constant(AppConstants.defaultWeightIncrementKg))();
+  RealColumn get weightIncrementKg => real()
+      .withDefault(const Constant(AppConstants.defaultWeightIncrementKg))();
 
   /// Per-exercise rest timer (seconds) used by ActiveWorkoutScreen.
   IntColumn get restSeconds =>
@@ -49,9 +49,9 @@ class Exercises extends Table {
 
   @override
   List<String> get customConstraints => const [
-    "CHECK (target_sets >= 1)",
-    "CHECK (target_reps_min >= 1 AND target_reps_max >= target_reps_min)",
-    "CHECK (rest_seconds >= 0)",
-    "CHECK (weight_increment_kg > 0)",
-  ];
+        'CHECK (target_sets >= 1)',
+        'CHECK (target_reps_min >= 1 AND target_reps_max >= target_reps_min)',
+        'CHECK (rest_seconds >= 0)',
+        'CHECK (weight_increment_kg > 0)',
+      ];
 }

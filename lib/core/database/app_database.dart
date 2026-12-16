@@ -1,5 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:repbite/core/constants/app_constants.dart';
+// Required here (not only in table files): generated defaults in
+// app_database.g.dart reference WorkoutSessionStatus/NutritionSyncStatus.
+import 'package:repbite/core/constants/db_constants.dart';
 import 'package:repbite/core/database/daos/daily_target_dao.dart';
 import 'package:repbite/core/database/daos/food_preset_dao.dart';
 import 'package:repbite/core/database/daos/nutrition_dao.dart';

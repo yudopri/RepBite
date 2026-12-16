@@ -122,7 +122,7 @@ void main() {
       final result = await repoWith(adapter).loginWithGoogle();
 
       expect(result.sessionToken, 'fresh-vps-token');
-      expect(adapter.captured?.headers.containsKey(Headers.authorizationHeader), isFalse);
+      expect(adapter.captured?.headers.containsKey('Authorization'), isFalse);
       expect(await session.getToken(), 'fresh-vps-token');
       expect(session.current.userId, 'user-7');
     });

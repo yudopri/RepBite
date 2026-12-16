@@ -83,7 +83,7 @@ final class AuthInterceptor extends Interceptor {
     if (!_skipped(options)) {
       final token = await _sessionManager.getToken();
       if (token != null) {
-        options.headers[Headers.authorizationHeader] = 'Bearer $token';
+        options.headers['Authorization'] = 'Bearer $token';
       }
     }
     handler.next(options);

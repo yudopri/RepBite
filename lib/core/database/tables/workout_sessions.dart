@@ -10,8 +10,9 @@ import 'package:repbite/core/database/tables/workout_days.dart';
 class WorkoutSessions extends Table {
   TextColumn get id => text()();
 
-  TextColumn get workoutDayId =>
-      text().nullable().references(WorkoutDays, #id, onDelete: KeyAction.setNull)();
+  TextColumn get workoutDayId => text()
+      .nullable()
+      .references(WorkoutDays, #id, onDelete: KeyAction.setNull)();
 
   TextColumn get titleSnapshot => text().withLength(min: 1, max: 120)();
   TextColumn get notes => text().nullable()();
@@ -28,8 +29,7 @@ class WorkoutSessions extends Table {
   /// Cached SUM(weight × reps) over completed sets, refreshed by
   /// WorkoutDao on every set toggle. The chart query uses this column so
   /// history stays O(sessions), not O(sets). Recomputable from set_logs.
-  RealColumn get totalVolumeKg =>
-      real().withDefault(const Constant(0))();
+  RealColumn get totalVolumeKg => real().withDefault(const Constant(0))();
 
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
@@ -42,8 +42,8 @@ class WorkoutSessions extends Table {
 
   @override
   List<String> get customConstraints => const [
-    "CHECK (status IN ('in_progress', 'completed', 'abandoned'))",
-    "CHECK (finished_at IS NULL OR finished_at >= started_at)",
-    "CHECK (total_volume_kg >= 0)",
-  ];
+        'CHECK (status IN (\'in_progress\', \'completed\', \'abandoned\'))',
+        'CHECK (finished_at IS NULL OR finished_at >= started_at)',
+        'CHECK (total_volume_kg >= 0)',
+      ];
 }

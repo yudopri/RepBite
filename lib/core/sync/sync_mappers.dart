@@ -1,7 +1,3 @@
-import 'package:drift/drift.dart';
-import 'package:repbite/core/constants/db_constants.dart';
-import 'package:repbite/core/database/app_database.dart';
-
 /// JSON ⇄ Drift row mappers for the sync protocol (see
 /// `docs/backend-api-contract.md`).
 ///
@@ -15,6 +11,10 @@ import 'package:repbite/core/database/app_database.dart';
 /// always marks it `isSynced = true` with the SERVER `updated_at`
 /// (LWW clock intact) via the DAO `upsertRemote*` methods.
 library;
+
+import 'package:drift/drift.dart';
+import 'package:repbite/core/constants/db_constants.dart';
+import 'package:repbite/core/database/app_database.dart';
 
 // ── Parsing helpers ─────────────────────────────────────────────────────────
 

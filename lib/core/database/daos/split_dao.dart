@@ -73,6 +73,40 @@ class SplitDao extends DatabaseAccessor<AppDatabase> with _$SplitDaoMixin {
         .watch();
   }
 
+  Future<List<Exercise>> getExercisesForDay(String workoutDayId) {
+    return (select(exercises)
+          ..where((t) => t.workoutDayId.equals(workoutDayId) & t.isDeleted.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+        .get();
+  }
+
+  Future<List<WorkoutDay>> getDaysForSplit(String splitId) {
+    return (select(workoutDays)
+          ..where((t) => t.splitId.equals(splitId) & t.isDeleted.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+        .get();
+  }
+
+  Future<void> softDeleteWorkoutDay(String id) {
+    return (update(workoutDays)..where((t) => t.id.equals(id))).write(
+      WorkoutDaysCompanion(
+        isDeleted: const Value(true),
+        updatedAt: Value(DateTime.now()),
+        isSynced: const Value(false),
+      ),
+    );
+  }
+
+  Future<void> softDeleteExercise(String id) {
+    return (update(exercises)..where((t) => t.id.equals(id))).write(
+      ExercisesCompanion(
+        isDeleted: const Value(true),
+        updatedAt: Value(DateTime.now()),
+        isSynced: const Value(false),
+      ),
+    );
+  }
+
   Future<void> upsertExercise(ExercisesCompanion row) {
     return into(exercises).insertOnConflictUpdate(
       row.copyWith(

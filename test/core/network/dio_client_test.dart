@@ -71,7 +71,7 @@ void main() {
 
     final res = await client.dio.get('/api/sync/pull');
     expect(res.statusCode, 200);
-    expect(adapter.captured?.headers[Headers.authorizationHeader], 'Bearer vps-token-123');
+    expect(adapter.captured?.headers['Authorization'], 'Bearer vps-token-123');
   });
 
   test('skipAuth omits header and never wipes session on 401', () async {
@@ -86,7 +86,7 @@ void main() {
       ),
       throwsA(isA<DioException>()),
     );
-    expect(adapter.captured?.headers.containsKey(Headers.authorizationHeader), isFalse);
+    expect(adapter.captured?.headers.containsKey('Authorization'), isFalse);
     expect(await session.getToken(), 'vps-token-123', reason: 'skipAuth 401 must not wipe');
   });
 

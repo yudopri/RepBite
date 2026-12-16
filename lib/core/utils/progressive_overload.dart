@@ -1,7 +1,7 @@
-import 'package:repbite/core/constants/app_constants.dart';
-
 /// Pure progressive-overload suggestion logic (Stage 3 badge source).
 library;
+
+import 'package:repbite/core/constants/app_constants.dart';
 
 /// What the Active Workout screen should badge on an exercise row.
 enum OverloadSuggestionType {

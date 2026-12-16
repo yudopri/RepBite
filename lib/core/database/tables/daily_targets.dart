@@ -25,6 +25,6 @@ class DailyTargets extends Table {
 
   @override
   List<String> get customConstraints => const [
-    "CHECK (calories_kcal > 0 AND protein_g >= 0 AND carbs_g >= 0 AND fat_g >= 0)",
-  ];
+        'CHECK (calories_kcal > 0 AND protein_g >= 0 AND carbs_g >= 0 AND fat_g >= 0)',
+      ];
 }

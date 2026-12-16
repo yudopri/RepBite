@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repbite/core/constants/db_constants.dart';
 import 'package:repbite/core/database/app_database.dart';
 import 'package:repbite/core/database/connection.dart';
+import 'package:repbite/core/database/seeds/default_seed.dart';
 import 'package:repbite/core/utils/id_generator.dart';
 
 void main() {
@@ -19,8 +20,8 @@ void main() {
   test('insert split → upsert → soft delete tombstone', () async {
     final id = IdGenerator.newId();
     await db.into(db.splits).insert(
-      SplitsCompanion.insert(id: id, name: 'Push / Pull / Legs'),
-    );
+          SplitsCompanion.insert(id: id, name: 'Push / Pull / Legs'),
+        );
 
     final row = await db.splitDao.getSplit(id);
     expect(row?.name, 'Push / Pull / Legs');
@@ -43,7 +44,8 @@ void main() {
         mealType: MealType.lunch,
         source: NutritionSource.photoAi,
         name: 'Nasi ayam (estimasi pengguna)',
-        localImagePath: const Value('/data/user/0/repbite/nutrition_photos/x.jpg'),
+        localImagePath:
+            const Value('/data/user/0/repbite/nutrition_photos/x.jpg'),
         syncStatus: const Value(NutritionSyncStatus.pendingPhoto),
       ),
     );
@@ -59,19 +61,34 @@ void main() {
     expect(await db.nutritionDao.pendingPhotoLogs(), isEmpty);
   });
 
-  test('pending_photo without a local photo violates CHECK constraint', () async {
+  test('pending_photo without a local photo violates CHECK constraint',
+      () async {
     await expectLater(
       db.into(db.nutritionLogs).insert(
-        NutritionLogsCompanion.insert(
-          id: IdGenerator.newId(),
-          loggedAt: DateTime.now(),
-          mealType: MealType.lunch,
-          source: NutritionSource.photoAi,
-          name: 'Tanpa foto',
-          syncStatus: const Value(NutritionSyncStatus.pendingPhoto),
-        ),
-      ),
+            NutritionLogsCompanion.insert(
+              id: IdGenerator.newId(),
+              loggedAt: DateTime.now(),
+              mealType: MealType.lunch,
+              source: NutritionSource.photoAi,
+              name: 'Tanpa foto',
+              syncStatus: const Value(NutritionSyncStatus.pendingPhoto),
+            ),
+          ),
       throwsA(anything), // any SQLite CHECK-constraint error qualifies
     );
+  });
+
+  test('debug sample seed creates offline workout and nutrition data once',
+      () async {
+    await seedSampleDataIfEmpty(db);
+    await seedSampleDataIfEmpty(db);
+
+    expect(await db.select(db.splits).get(), hasLength(1));
+    expect(await db.select(db.workoutDays).get(), hasLength(4));
+    expect(await db.select(db.exercises).get(), hasLength(12));
+    expect(await db.select(db.foodPresets).get(), hasLength(4));
+    expect(await db.select(db.dailyTargets).get(), hasLength(1));
+    expect(await db.splitDao.pendingSplits(), isEmpty);
+    expect(await db.foodPresetDao.pendingPresets(), isEmpty);
   });
 }

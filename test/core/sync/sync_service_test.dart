@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repbite/core/constants/db_constants.dart';
 import 'package:repbite/core/database/app_database.dart';
@@ -136,15 +135,17 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  test('full cycle: push marks synced (updatedAt untouched), photo analyzed, pull LWW wins', () async {
+  test(
+      'full cycle: push marks synced (updatedAt untouched), photo analyzed, pull LWW wins',
+      () async {
     await db.into(db.splits).insert(
-      SplitsCompanion.insert(
-        id: 'split-1',
-        name: 'PPL',
-        createdAt: Value(t0),
-        updatedAt: Value(t0),
-      ),
-    );
+          SplitsCompanion.insert(
+            id: 'split-1',
+            name: 'PPL',
+            createdAt: Value(t0),
+            updatedAt: Value(t0),
+          ),
+        );
     final photo = File('${tempDir.path}/food.jpg');
     await photo.writeAsBytes([1, 2, 3]);
 
@@ -169,7 +170,8 @@ void main() {
     expect(report.pulled, greaterThanOrEqualTo(1));
 
     final split = await db.splitDao.getSplit('split-1');
-    expect(split?.name, 'PPL (server rename)', reason: 'newer server row must win LWW');
+    expect(split?.name, 'PPL (server rename)',
+        reason: 'newer server row must win LWW');
     expect(split?.isSynced, isTrue);
 
     final log = await db.nutritionDao.getLog('n1');
@@ -178,7 +180,8 @@ void main() {
     expect(log?.name, 'Nasi ayam');
     expect(log?.caloriesKcal, 500.0);
     expect(log?.remoteImageUrl, 'https://vps.test/img/n1.jpg');
-    expect(log?.localImagePath, photo.path, reason: 'device path never overwritten');
+    expect(log?.localImagePath, photo.path,
+        reason: 'device path never overwritten');
 
     expect(adapter.paths, [
       '/api/sync/push',

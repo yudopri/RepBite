@@ -17,8 +17,9 @@ class SetLogs extends Table {
       text().references(WorkoutSessions, #id, onDelete: KeyAction.cascade)();
 
   /// SET NULL if the template exercise is deleted; history row survives.
-  TextColumn get exerciseId =>
-      text().nullable().references(Exercises, #id, onDelete: KeyAction.setNull)();
+  TextColumn get exerciseId => text()
+      .nullable()
+      .references(Exercises, #id, onDelete: KeyAction.setNull)();
 
   TextColumn get exerciseNameSnapshot => text().withLength(min: 1, max: 120)();
 
@@ -59,13 +60,13 @@ class SetLogs extends Table {
 
   @override
   List<Set<Column>> get uniqueKeys => [
-    {sessionId, exerciseId, setIndex},
-  ];
+        {sessionId, exerciseId, setIndex},
+      ];
 
   @override
   List<String> get customConstraints => const [
-    "CHECK (set_index >= 1)",
-    "CHECK (weight_kg >= 0 AND reps >= 0)",
-    "CHECK (rpe IS NULL OR (rpe BETWEEN 1 AND 10))",
-  ];
+        'CHECK (set_index >= 1)',
+        'CHECK (weight_kg >= 0 AND reps >= 0)',
+        'CHECK (rpe IS NULL OR (rpe BETWEEN 1 AND 10))',
+      ];
 }

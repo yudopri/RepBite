@@ -23,21 +23,21 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
   }
 
   Future<WorkoutSession?> getSession(String id) {
-    return (select(workoutSessions)..where((t) => t.id.equals(id))).getSingleOrNull();
+    return (select(workoutSessions)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
   }
 
   /// The one session the user can still resume (gym interrupted scenario).
   Future<WorkoutSession?> getInProgressSession() async {
-    final rows =
-        await (select(workoutSessions)
-              ..where(
-                (t) =>
-                    t.status.equals(WorkoutSessionStatus.inProgress) &
-                    t.isDeleted.equals(false),
-              )
-              ..orderBy([(t) => OrderingTerm.desc(t.startedAt)])
-              ..limit(1))
-            .get();
+    final rows = await (select(workoutSessions)
+          ..where(
+            (t) =>
+                t.status.equals(WorkoutSessionStatus.inProgress) &
+                t.isDeleted.equals(false),
+          )
+          ..orderBy([(t) => OrderingTerm.desc(t.startedAt)])
+          ..limit(1))
+        .get();
     return rows.isEmpty ? null : rows.first;
   }
 
@@ -56,11 +56,14 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
     });
   }
 
-  Future<void> finishSession(String sessionId, {required bool completed}) async {
+  Future<void> finishSession(String sessionId,
+      {required bool completed}) async {
     final now = DateTime.now();
     await (update(workoutSessions)..where((t) => t.id.equals(sessionId))).write(
       WorkoutSessionsCompanion(
-        status: Value(completed ? WorkoutSessionStatus.completed : WorkoutSessionStatus.abandoned),
+        status: Value(completed
+            ? WorkoutSessionStatus.completed
+            : WorkoutSessionStatus.abandoned),
         finishedAt: Value(now),
         updatedAt: Value(now),
         isSynced: const Value(false),
@@ -71,7 +74,8 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
   // ── Set logs ────────────────────────────────────────────────────────────
   Stream<List<SetLog>> watchSetsForSession(String sessionId) {
     return (select(setLogs)
-          ..where((t) => t.sessionId.equals(sessionId) & t.isDeleted.equals(false))
+          ..where(
+              (t) => t.sessionId.equals(sessionId) & t.isDeleted.equals(false))
           ..orderBy([
             (t) => OrderingTerm.asc(t.exerciseSortOrder),
             (t) => OrderingTerm.asc(t.setIndex),
@@ -81,7 +85,8 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
 
   Future<List<SetLog>> getSetsForSession(String sessionId) {
     return (select(setLogs)
-          ..where((t) => t.sessionId.equals(sessionId) & t.isDeleted.equals(false))
+          ..where(
+              (t) => t.sessionId.equals(sessionId) & t.isDeleted.equals(false))
           ..orderBy([
             (t) => OrderingTerm.asc(t.exerciseSortOrder),
             (t) => OrderingTerm.asc(t.setIndex),
@@ -92,26 +97,27 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
   /// Toggles one set and refreshes the session's cached total volume.
   /// Volume = Σ weight × reps over completed, non-warmup sets.
   Future<void> updateSetLog(SetLogsCompanion row) async {
+    final existing = await getSetLog(row.id.value);
+    if (existing == null) {
+      throw StateError('Cannot update missing set log "${row.id.value}".');
+    }
+    if (row.sessionId.present && row.sessionId.value != existing.sessionId) {
+      throw ArgumentError.value(row.sessionId.value, 'sessionId',
+          'cannot move a set to another session');
+    }
+
     final now = DateTime.now();
-    await into(setLogs).insertOnConflictUpdate(
+    await (update(setLogs)..where((t) => t.id.equals(row.id.value))).write(
       row.copyWith(updatedAt: Value(now), isSynced: const Value(false)),
     );
 
-    // Partial companions (only changed fields) are allowed: resolve the
-    // owning session from the stored row when sessionId was not supplied.
-    final String sessionId;
-    if (row.sessionId.present) {
-      sessionId = row.sessionId.value;
-    } else {
-      final existing =
-          await (select(setLogs)..where((t) => t.id.equals(row.id.value))).getSingle();
-      sessionId = existing.sessionId;
-    }
-    final sets = await getSetsForSession(sessionId);
+    final sets = await getSetsForSession(existing.sessionId);
     final volume = sets
         .where((s) => s.isCompleted && !s.isWarmup)
         .fold<double>(0, (sum, s) => sum + s.weightKg * s.reps);
-    await (update(workoutSessions)..where((t) => t.id.equals(sessionId))).write(
+    await (update(workoutSessions)
+          ..where((t) => t.id.equals(existing.sessionId)))
+        .write(
       WorkoutSessionsCompanion(
         totalVolumeKg: Value(volume),
         updatedAt: Value(now),
@@ -128,15 +134,14 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
     String exerciseId, {
     String? excludeSessionId,
   }) async {
-    final sessions =
-        await (select(workoutSessions)
-              ..where(
-                (t) =>
-                    t.status.equals(WorkoutSessionStatus.completed) &
-                    t.isDeleted.equals(false),
-              )
-              ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
-            .get();
+    final sessions = await (select(workoutSessions)
+          ..where(
+            (t) =>
+                t.status.equals(WorkoutSessionStatus.completed) &
+                t.isDeleted.equals(false),
+          )
+          ..orderBy([(t) => OrderingTerm.desc(t.startedAt)]))
+        .get();
 
     for (final session in sessions) {
       if (session.id == excludeSessionId) continue;
@@ -153,7 +158,8 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
   ) async {
     final sets = await getSetsForSession(sessionId);
     return sets
-        .where((s) => s.exerciseId == exerciseId && s.isCompleted && !s.isWarmup)
+        .where(
+            (s) => s.exerciseId == exerciseId && s.isCompleted && !s.isWarmup)
         .toList()
       ..sort((a, b) => a.setIndex.compareTo(b.setIndex));
   }

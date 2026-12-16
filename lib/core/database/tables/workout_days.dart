@@ -5,7 +5,8 @@ import 'package:repbite/core/database/tables/splits.dart';
 class WorkoutDays extends Table {
   TextColumn get id => text()();
 
-  TextColumn get splitId => text().references(Splits, #id, onDelete: KeyAction.cascade)();
+  TextColumn get splitId =>
+      text().references(Splits, #id, onDelete: KeyAction.cascade)();
 
   TextColumn get name => text().withLength(min: 1, max: 80)();
   TextColumn get notes => text().nullable()();
@@ -29,6 +30,6 @@ class WorkoutDays extends Table {
 
   @override
   List<String> get customConstraints => const [
-    "CHECK (weekday IS NULL OR (weekday BETWEEN 1 AND 7))",
-  ];
+        'CHECK (weekday IS NULL OR (weekday BETWEEN 1 AND 7))',
+      ];
 }

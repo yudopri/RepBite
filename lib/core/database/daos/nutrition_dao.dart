@@ -69,7 +69,7 @@ class NutritionDao extends DatabaseAccessor<AppDatabase> with _$NutritionDaoMixi
   }
 
   /// Inserts a freshly photographed meal into the offline AI queue.
-  /// Stage 3 builds the companion with:
+  /// NutritionService builds the companion with:
   ///   source=photo_ai, syncStatus=pending_photo, isSynced=false,
   ///   localImagePath=<compressed file>, macros=user estimate or 0.
   /// The CHECK constraint rejects pending_photo rows without a photo.

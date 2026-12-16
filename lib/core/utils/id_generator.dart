@@ -9,5 +9,9 @@ final class IdGenerator {
 
   static String newId() => _uuid.v4();
 
-  static bool isUuid(String value) => _uuid.isValidUUID(value);
+  static final _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  static bool isUuid(String value) => _uuidPattern.hasMatch(value);
 }

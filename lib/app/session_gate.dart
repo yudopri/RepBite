@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:repbite/core/database/seeds/default_seed.dart';
 import 'package:repbite/core/providers/app_providers.dart';
 import 'package:repbite/core/session/session_manager.dart';
 import 'package:repbite/features/auth/presentation/login_screen.dart';
@@ -24,6 +26,8 @@ final class SessionGate extends ConsumerStatefulWidget {
 
 final class _SessionGateState extends ConsumerState<SessionGate>
     with WidgetsBindingObserver {
+  bool _checkingSession = false;
+
   @override
   void initState() {
     super.initState();
@@ -45,13 +49,22 @@ final class _SessionGateState extends ConsumerState<SessionGate>
   }
 
   Future<void> _checkAndSync() async {
-    final session = ref.read(sessionManagerProvider);
-    final result = await session.checkOnStartup();
-    if (!result.isAuthenticated || !mounted) return;
+    if (_checkingSession) return;
+    _checkingSession = true;
+    try {
+      final session = ref.read(sessionManagerProvider);
+      final result = await session.checkOnStartup();
+      if (!result.isAuthenticated || !mounted) return;
 
-    // Ensure the singleton daily-target row exists before first sync/UI.
-    await ref.read(dailyTargetDaoProvider).ensureTarget();
-    unawaited(ref.read(syncServiceProvider).syncNow(trigger: 'session_gate'));
+      if (kDebugMode) {
+        await seedSampleDataIfEmpty(ref.read(appDatabaseProvider));
+      }
+      // Ensure the singleton daily-target row exists before first sync/UI.
+      await ref.read(dailyTargetDaoProvider).ensureTarget();
+      unawaited(ref.read(syncServiceProvider).syncNow(trigger: 'session_gate'));
+    } finally {
+      _checkingSession = false;
+    }
   }
 
   @override
@@ -94,7 +107,8 @@ final class _Splash extends StatelessWidget {
                 Text(message!, textAlign: TextAlign.center),
                 if (onRetry != null) ...[
                   const SizedBox(height: 12),
-                  FilledButton(onPressed: onRetry, child: const Text('Coba lagi')),
+                  FilledButton(
+                      onPressed: onRetry, child: const Text('Coba lagi')),
                 ],
               ],
             ],

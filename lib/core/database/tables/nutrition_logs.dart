@@ -29,8 +29,9 @@ class NutritionLogs extends Table {
   TextColumn get source => text()();
 
   /// SET NULL if the preset is later deleted; macro snapshot remains.
-  TextColumn get foodPresetId =>
-      text().nullable().references(FoodPresets, #id, onDelete: KeyAction.setNull)();
+  TextColumn get foodPresetId => text()
+      .nullable()
+      .references(FoodPresets, #id, onDelete: KeyAction.setNull)();
 
   TextColumn get name => text().withLength(min: 1, max: 200)();
   TextColumn get brand => text().nullable()();
@@ -72,13 +73,13 @@ class NutritionLogs extends Table {
 
   @override
   List<String> get customConstraints => const [
-    "CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack'))",
-    "CHECK (source IN ('manual', 'preset', 'photo_ai'))",
-    "CHECK (sync_status IN ('synced', 'pending', 'pending_photo', 'failed'))",
-    "CHECK (grams > 0)",
-    "CHECK (calories_kcal >= 0 AND protein_g >= 0 AND carbs_g >= 0 AND fat_g >= 0)",
-    "CHECK (ai_confidence IS NULL OR (ai_confidence BETWEEN 0 AND 1))",
-    // pending_photo rows must reference a photo still on disk.
-    "CHECK (sync_status != 'pending_photo' OR local_image_path IS NOT NULL)",
-  ];
+        'CHECK (meal_type IN (\'breakfast\', \'lunch\', \'dinner\', \'snack\'))',
+        'CHECK (source IN (\'manual\', \'preset\', \'photo_ai\'))',
+        'CHECK (sync_status IN (\'synced\', \'pending\', \'pending_photo\', \'failed\'))',
+        'CHECK (grams > 0)',
+        'CHECK (calories_kcal >= 0 AND protein_g >= 0 AND carbs_g >= 0 AND fat_g >= 0)',
+        'CHECK (ai_confidence IS NULL OR (ai_confidence BETWEEN 0 AND 1))',
+        // pending_photo rows must reference a photo still on disk.
+        'CHECK (sync_status != \'pending_photo\' OR local_image_path IS NOT NULL)',
+      ];
 }

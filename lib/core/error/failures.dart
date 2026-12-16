@@ -3,7 +3,7 @@
 library;
 
 sealed class AppFailure implements Exception {
-  const AppFailure(this.message, {this.cause});
+  const AppFailure(this.message, [this.cause]);
   final String message;
   final Object? cause;
 
