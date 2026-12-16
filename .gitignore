@@ -1,0 +1,30 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/build/
+**/doc/api/
+
+# Drift generated code is committed (offline builds must not require codegen),
+# BUT local editor noise is not:
+*.g.dart.bak
+
+# App / OS
+.idea/
+*.iml
+.DS_Store
+android/local.properties
+ios/Pods/
+
+# Secrets — never commit VPS keys / env. Use --dart-define at build time.
+.env*
+!.env.example
+*.keystore
+key.properties
+
+# Local food photos / DB dumps
+*.sqlite
+*.db-journal

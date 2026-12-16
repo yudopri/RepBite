@@ -1,0 +1,70 @@
+name: repbite
+description: "RepBite — personal offline-first workout & nutrition tracker, synced to a private Golang VPS REST API."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# RepBite dependencies
+#   Runtime  : Drift/SQLite offline-first, Riverpod, Dio, secure storage.
+#   Codegen  : drift_dev + build_runner (+ json_serializable for API DTOs).
+# Capacitor / web is intentionally NOT a target: this app ships Android/iOS.
+# ─────────────────────────────────────────────────────────────────────────────
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # Local database — 100% offline (Drift over SQLite)
+  drift: ^2.27.0
+  sqlite3_flutter_libs: ^0.5.28
+  path_provider: ^2.1.5
+  path: ^1.9.1
+
+  # State management
+  flutter_riverpod: ^2.6.1
+
+  # Networking, token storage & connectivity (Stage 2)
+  dio: ^5.8.0+1
+  flutter_secure_storage: ^9.2.4
+  connectivity_plus: ^6.1.4
+
+  # Auth & media (Stage 2/3)
+  google_sign_in: ^6.2.2
+  image_picker: ^1.1.2
+  flutter_image_compress: ^2.3.0
+  permission_handler: ^11.3.1
+
+  # Charts (Stage 3: volume + estimated 1RM)
+  fl_chart: ^0.70.2
+
+  # Utilities
+  uuid: ^4.5.1
+  intl: any # resolved against flutter_localizations of the installed SDK
+  equatable: ^2.0.7
+  json_annotation: ^4.9.0
+  wakelock_plus: ^1.2.4 # keep screen awake during Active Workout (Stage 3)
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  # Code generation: Dart code for Drift tables/DAOs (app_database.g.dart)
+  # and JSON DTOs (Stage 2). Run:
+  #   dart run build_runner build --delete-conflicting-outputs
+  build_runner: ^2.4.15
+  drift_dev: ^2.27.0
+  json_serializable: ^6.9.0
+
+  flutter_lints: ^5.0.0
+  mocktail: ^1.0.4
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+  # fonts: enable in Stage 3 if a custom display font is adopted.
