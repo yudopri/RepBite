@@ -165,12 +165,81 @@ class NutritionDao extends DatabaseAccessor<AppDatabase> with _$NutritionDaoMixi
         .get();
   }
 
+  // ── Stage 2 sync helpers ────────────────────────────────────────────────
+
+  Future<NutritionLog?> getLog(String id) {
+    return (select(nutritionLogs)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  /// Manual/preset rows ready for a plain JSON push, including previously
+  /// failed ones (retry). Photo rows are excluded — they ship as files.
+  Future<List<NutritionLog>> pushableLogs({int limit = 50}) {
+    return (select(nutritionLogs)
+          ..where(
+            (t) =>
+                (t.syncStatus.isIn([
+                      NutritionSyncStatus.pending,
+                      NutritionSyncStatus.failed,
+                    ]) &
+                    t.source.isIn([NutritionSource.manual, NutritionSource.preset]) &
+                    t.isDeleted.equals(false)) |
+                (t.isDeleted.equals(true) & t.isSynced.equals(false)),
+          )
+          ..orderBy([(t) => OrderingTerm.asc(t.loggedAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  /// Photo rows ready for (re)upload: waiting, or failed after analyze.
+  Future<List<NutritionLog>> retryablePhotoLogs({int limit = 50}) {
+    return (select(nutritionLogs)
+          ..where(
+            (t) =>
+                t.isDeleted.equals(false) &
+                t.localImagePath.isNotNull() &
+                (t.syncStatus.equals(NutritionSyncStatus.pendingPhoto) |
+                    (t.syncStatus.equals(NutritionSyncStatus.failed) &
+                        t.source.equals(NutritionSource.photoAi))),
+          )
+          ..orderBy([(t) => OrderingTerm.asc(t.loggedAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  /// JSON-push acknowledgement: flips sync state WITHOUT touching
+  /// updatedAt (preserves the LWW clock the server compares against).
+  Future<void> markLogsSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await (update(nutritionLogs)..where((t) => t.id.isIn(ids))).write(
+      const NutritionLogsCompanion(
+        isSynced: Value(true),
+        syncStatus: Value(NutritionSyncStatus.synced),
+      ),
+    );
+  }
+
+  /// Pull path: writes the server row verbatim (except localImagePath,
+  /// which SyncService always leaves absent).
+  Future<void> upsertRemoteLog(NutritionLogsCompanion row) =>
+      into(nutritionLogs).insertOnConflictUpdate(row);
+
+  /// Soft-deleted rows still queued for a tombstone push.
+  Future<List<NutritionLog>> pendingTombstones({int limit = 50}) {
+    return (select(nutritionLogs)
+          ..where((t) => t.isDeleted.equals(true) & t.isSynced.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.updatedAt)])
+          ..limit(limit))
+        .get();
+  }
+
   /// Count for the "Menunggu koneksi…" badge in the UI.
   Stream<int> watchPendingPhotoCount() {
     return (select(nutritionLogs)..where(
           (t) =>
-              t.syncStatus.equals(NutritionSyncStatus.pendingPhoto) &
-              t.isDeleted.equals(false),
+              t.isDeleted.equals(false) &
+              (t.syncStatus.equals(NutritionSyncStatus.pendingPhoto) |
+                  (t.syncStatus.equals(NutritionSyncStatus.failed) &
+                      t.source.equals(NutritionSource.photoAi))),
         ))
         .watch()
         .map((rows) => rows.length);

@@ -90,4 +90,61 @@ class SplitDao extends DatabaseAccessor<AppDatabase> with _$SplitDaoMixin {
           ..limit(limit))
         .get();
   }
+
+  // ── Stage 2 sync helpers ────────────────────────────────────────────────
+  // mark*Synced flips ONLY isSynced — never updatedAt — so the LWW clock
+  // the server sees stays the edit time. upsertRemote* writes the server
+  // row verbatim (isSynced=true, server updatedAt) for the pull path.
+
+  Future<WorkoutDay?> getWorkoutDay(String id) {
+    return (select(workoutDays)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<Exercise?> getExercise(String id) {
+    return (select(exercises)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<List<WorkoutDay>> pendingWorkoutDays({int limit = 50}) {
+    return (select(workoutDays)
+          ..where((t) => t.isSynced.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.updatedAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  Future<List<Exercise>> pendingExercises({int limit = 50}) {
+    return (select(exercises)
+          ..where((t) => t.isSynced.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.updatedAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  Future<void> markSplitsSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await (update(splits)..where((t) => t.id.isIn(ids))).write(
+      const SplitsCompanion(isSynced: Value(true)),
+    );
+  }
+
+  Future<void> markWorkoutDaysSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await (update(workoutDays)..where((t) => t.id.isIn(ids))).write(
+      const WorkoutDaysCompanion(isSynced: Value(true)),
+    );
+  }
+
+  Future<void> markExercisesSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await (update(exercises)..where((t) => t.id.isIn(ids))).write(
+      const ExercisesCompanion(isSynced: Value(true)),
+    );
+  }
+
+  Future<void> upsertRemoteSplit(SplitsCompanion row) =>
+      into(splits).insertOnConflictUpdate(row);
+  Future<void> upsertRemoteWorkoutDay(WorkoutDaysCompanion row) =>
+      into(workoutDays).insertOnConflictUpdate(row);
+  Future<void> upsertRemoteExercise(ExercisesCompanion row) =>
+      into(exercises).insertOnConflictUpdate(row);
 }

@@ -158,6 +158,47 @@ class WorkoutDao extends DatabaseAccessor<AppDatabase> with _$WorkoutDaoMixin {
       ..sort((a, b) => a.setIndex.compareTo(b.setIndex));
   }
 
+  // ── Stage 2 sync helpers (isSynced flip only — never bump updatedAt) ───
+
+  Future<SetLog?> getSetLog(String id) {
+    return (select(setLogs)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<List<WorkoutSession>> pendingSessions({int limit = 50}) {
+    return (select(workoutSessions)
+          ..where((t) => t.isSynced.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.updatedAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  Future<List<SetLog>> pendingSetLogs({int limit = 50}) {
+    return (select(setLogs)
+          ..where((t) => t.isSynced.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.updatedAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  Future<void> markSessionsSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await (update(workoutSessions)..where((t) => t.id.isIn(ids))).write(
+      const WorkoutSessionsCompanion(isSynced: Value(true)),
+    );
+  }
+
+  Future<void> markSetLogsSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await (update(setLogs)..where((t) => t.id.isIn(ids))).write(
+      const SetLogsCompanion(isSynced: Value(true)),
+    );
+  }
+
+  Future<void> upsertRemoteSession(WorkoutSessionsCompanion row) =>
+      into(workoutSessions).insertOnConflictUpdate(row);
+  Future<void> upsertRemoteSetLog(SetLogsCompanion row) =>
+      into(setLogs).insertOnConflictUpdate(row);
+
   /// Completed sessions newest-first — chart source (volume & 1RM, Stage 3).
   Future<List<WorkoutSession>> completedSessionsNewestFirst() {
     return (select(workoutSessions)

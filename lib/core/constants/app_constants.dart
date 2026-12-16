@@ -38,6 +38,10 @@ final class AppConstants {
   static const secureKeyLastActiveAt = 'last_active_at';
   static const secureKeyUserId = 'user_id';
 
+  /// Sync pull cursor (ISO-8601 `server_time` of the last successful pull).
+  /// Stored beside the session — it is meaningless without an account.
+  static const secureKeyLastSyncAt = 'last_sync_at';
+
   /// Default daily targets until first sync/onboarding writes real values
   /// into `daily_targets`. Overridable per-user, never hardcoded in UI.
   static const defaultDailyCaloriesKcal = 2200.0;

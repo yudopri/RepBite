@@ -48,6 +48,26 @@ class FoodPresetDao extends DatabaseAccessor<AppDatabase> with _$FoodPresetDaoMi
     );
   }
 
+  // ── Stage 2 sync helpers (flip isSynced only — never bump updatedAt) ───
+
+  Future<List<FoodPreset>> pendingPresets({int limit = 50}) {
+    return (select(foodPresets)
+          ..where((t) => t.isSynced.equals(false))
+          ..orderBy([(t) => OrderingTerm.asc(t.updatedAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  Future<void> markPresetsSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await (update(foodPresets)..where((t) => t.id.isIn(ids))).write(
+      const FoodPresetsCompanion(isSynced: Value(true)),
+    );
+  }
+
+  Future<void> upsertRemotePreset(FoodPresetsCompanion row) =>
+      into(foodPresets).insertOnConflictUpdate(row);
+
   Future<void> softDeletePreset(String id) {
     return (update(foodPresets)..where((t) => t.id.equals(id))).write(
       FoodPresetsCompanion(

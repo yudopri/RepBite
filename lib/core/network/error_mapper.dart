@@ -1,0 +1,41 @@
+import 'package:dio/dio.dart';
+import 'package:repbite/core/error/failures.dart';
+
+/// Maps a [DioException] to the typed [AppFailure] hierarchy so services
+/// and UI never pattern-match raw Dio/DioExceptionType values.
+AppFailure mapDioException(DioException e) {
+  final status = e.response?.statusCode;
+  if (status == 401) {
+    return UnauthorizedFailure('Sesi berakhir (401). Silakan masuk dengan Google lagi.', e);
+  }
+
+  final type = e.type;
+  if (type == DioExceptionType.connectionTimeout ||
+      type == DioExceptionType.sendTimeout ||
+      type == DioExceptionType.receiveTimeout ||
+      type == DioExceptionType.connectionError) {
+    return NetworkFailure('Tidak dapat menjangkau server. Coba lagi saat online.', e);
+  }
+
+  if (type == DioExceptionType.cancel) {
+    return const SyncFailure('Permintaan dibatalkan.');
+  }
+
+  if (status != null && status >= 500) {
+    return SyncFailure('Server bermasalah (HTTP $status). Data lokal tetap aman.', e);
+  }
+  if (status != null && status >= 400) {
+    return SyncFailure('Permintaan ditolak server (HTTP $status).', e);
+  }
+  return SyncFailure('Terjadi kesalahan jaringan.', e);
+}
+
+/// Human-readable server message when the Golang API returns
+/// `{"error": "..."}` / `{"message": "..."}` — falls back to [fallback].
+String serverErrorMessage(Object? data, String fallback) {
+  if (data is Map) {
+    final msg = data['error'] ?? data['message'] ?? data['detail'];
+    if (msg is String && msg.isNotEmpty) return msg;
+  }
+  return fallback;
+}

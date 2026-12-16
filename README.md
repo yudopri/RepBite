@@ -5,15 +5,21 @@ Local source of truth is Drift/SQLite on-device; a private Golang VPS
 REST API is only a sync/backup/AI-analysis peer — the app is fully
 usable with no network.
 
-> Tahap 1 (this commit): project structure, dependencies, Drift schema,
-> DAOs, core constants/utils, and unit tests.
-> Tahap 2: `SessionManager`, `DioClient`, `SyncService`, `GoogleAuthService`.
+> Tahap 1: project structure, dependencies, Drift schema, DAOs,
+> core constants/utils, and unit tests.
+> Tahap 2 (this commit): `SessionManager` (sliding 7-day session),
+> `DioClient` + auth interceptor, `SyncService` (push/pull LWW + photo
+> upload queue), `GoogleAuthService`, minimal login screen, session gate.
+> Backend contract: `docs/backend-api-contract.md`.
 > Tahap 3: `ActiveWorkoutScreen` (+ rest timer, overload badge) and
 > `NutritionDashboardScreen`.
 
 ## Run it (first time)
 
 ```powershell
+# If android/ ios/ platforms are missing (fresh clone of the lib-only tree):
+flutter create --project-name repbite .
+
 flutter pub get
 # Generate Drift code (app_database.g.dart, *.g.dart for DAOs).
 # Required after every schema change — generated files are then committed.
@@ -34,7 +40,7 @@ Never hardcode the VPS URL in widgets/repositories — read `lib/core/config/env
 ```
 lib/
   main.dart                  entry: ProviderScope + RepBiteApp
-  app/                       root widget (router added in Stage 2)
+  app/                       root widget + SessionGate (lifecycle 7-day check)
   core/
     config/                  Env (--dart-define)
     constants/               AppConstants, DB string constants (status/source/meal)
@@ -45,12 +51,15 @@ lib/
       seeds/                 dev-only sample split + presets (idempotent)
       connection.dart        NativeDatabase file / in-memory for tests
       app_database.dart      @DriftDatabase root (schemaVersion from AppConstants)
-    error/                   typed AppFailure hierarchy for Stage 2
-    network/ session/ sync/ storage/   ← Stage 2 (SessionManager, DioClient, SyncService)
-    providers/               Riverpod wiring for DB + DAOs
+    error/                   typed AppFailure hierarchy
+    network/                 DioClient + AuthInterceptor (Bearer + 401 wipe), error mapper, endpoints
+    session/                 SessionManager: sliding 7-day window in secure storage
+    storage/                 SecureStorage abstraction (plugin impl + test fake)
+    sync/                    SyncService (push → photo upload → pull LWW), JSON mappers, connectivity
+    providers/               Riverpod wiring: DB/DAOs + session/dio/sync/auth
     utils/                   dates, volume/1RM math, progressive-overload logic, UUIDs
   features/
-    auth/                    ← Stage 2 (Google login UI + service)
+    auth/                    GoogleAuthService, AuthRepository, LoginScreen, AuthController
     workout/                 data (DTOs/repos) · domain · presentation (Stage 3)
     nutrition/               data · domain · presentation (Stage 3)
     home/
@@ -101,13 +110,33 @@ codegen changes.
 - History rows snapshot names/macros at log time; editing a template or
   preset never rewrites the past.
 - Session expiry + 401 handling live in Stage 2 (`SessionManager` /
-  `DioClient` interceptor) — secure-storage keys are already reserved
-  in `AppConstants` (`session_token`, `last_active_at`, `user_id`).
+  `DioClient` interceptor) — secure-storage keys are reserved in
+  `AppConstants` (`session_token`, `last_active_at`, `user_id`, `last_sync_at`).
+
+## Stage 2 behaviour notes
+
+- **Sliding session:** startup/resume → idle `> 7d` wipes the session and
+  shows Google login (even offline); `≤ 7d` rewrites `last_active_at` and
+  enters the app offline. Corrupt timestamps are treated as expired.
+- **401 anywhere** (sync, photo upload, future calls) wipes the local
+  session via the Dio interceptor; `SessionGate` then routes to login.
+  The Google exchange endpoint itself uses `skipAuth`, so a rejected
+  Google token surfaces as `AuthFailure` without touching a valid session.
+- **Sync cycle:** push JSON (accepted ids only) → upload `pending_photo`
+  queue → pull with `since` cursor, LWW per row. `mark*Synced` never bumps
+  `updated_at`. Single-flight; auto-runs on login, resume, and when
+  connectivity returns. Offline/no-token cycles are skipped silently.
+- **Photo failures** (missing file, bad body, 5xx) keep the row
+  `pending_photo` — the "Menunggu koneksi untuk analisis AI" badge and the
+  next-cycle retry both keep working. Only 401 aborts the cycle.
 
 ## Verified / not verified
 
-Written against Drift 2.27 / Riverpod 2.6 APIs. This workspace had no
-Flutter SDK, so `build_runner` codegen and `flutter test` could not be
-executed here — run the commands above locally; codegen `--delete-conflicting-outputs`
-regenerates `app_database.g.dart` + DAO mixins that are intentionally
-not hand-written.
+Written against Drift 2.27 / Riverpod 2.6 / Dio 5.8 / google_sign_in 6.2
+APIs. This workspace had no Flutter SDK, so `build_runner` codegen and
+`flutter test` could not be executed here — run the commands above
+locally; codegen `--delete-conflicting-outputs` regenerates
+`app_database.g.dart` + DAO mixins that are intentionally not hand-written.
+New tests: session window boundaries, Dio interceptor header/401 wipe,
+auth exchange + Google cancellation, sync mappers/AI parsing, and a
+scripted full sync cycle (push → photo → pull LWW).

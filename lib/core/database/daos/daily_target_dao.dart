@@ -41,6 +41,21 @@ class DailyTargetDao extends DatabaseAccessor<AppDatabase> with _$DailyTargetDao
     return (await getTarget())!;
   }
 
+  /// The singleton row when it still needs a push, else null.
+  Future<DailyTarget?> pendingTarget() async {
+    final target = await getTarget();
+    return (target != null && !target.isSynced) ? target : null;
+  }
+
+  Future<void> markTargetSynced() async {
+    await (update(dailyTargets)..where((t) => t.id.equals(singletonId))).write(
+      const DailyTargetsCompanion(isSynced: Value(true)),
+    );
+  }
+
+  Future<void> upsertRemoteTarget(DailyTargetsCompanion row) =>
+      into(dailyTargets).insertOnConflictUpdate(row);
+
   Future<void> upsertTarget(DailyTargetsCompanion row) {
     return into(dailyTargets).insertOnConflictUpdate(
       row.copyWith(
