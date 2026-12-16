@@ -1,9 +1,7 @@
-/// Compile-time configuration, supplied with `--dart-define`.
+/// Compile-time configuration, supplied with `--dart-define-from-file`.
 ///
 /// ```powershell
-/// flutter run `
-///   --dart-define=BASE_URL=https://<vps-host> `
-///   --dart-define=GOOGLE_WEB_CLIENT_ID=<web-client-id>.apps.googleusercontent.com
+/// flutter run --dart-define-from-file=.env
 /// ```
 ///
 /// The VPS base URL must never be hardcoded in widgets/repositories —

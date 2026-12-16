@@ -19,7 +19,7 @@
 android/local.properties
 ios/Pods/
 
-# Secrets — never commit VPS keys / env. Use --dart-define at build time.
+# Local config — keep .env files private; .env.example is the safe template.
 .env*
 !.env.example
 *.keystore

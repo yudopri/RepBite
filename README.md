@@ -21,13 +21,16 @@ dart run build_runner build --delete-conflicting-outputs
 flutter analyze
 flutter test
 
-flutter run `
-  --dart-define=BASE_URL=https://<vps-host> `
-  --dart-define=GOOGLE_WEB_CLIENT_ID=<web-client-id>.apps.googleusercontent.com
+Copy-Item .env.example .env
+# Edit .env with the backend URL and Google Web client ID.
+flutter run --dart-define-from-file=.env
 ```
 
 `BASE_URL` defaults to `http://10.0.2.2:8080` (Android emulator → host).
-Never hardcode the VPS URL in widgets/repositories — read `lib/core/config/env.dart`.
+For a physical phone, use the computer's LAN IP instead of `10.0.2.2`.
+`.env` is ignored by Git; the checked-in `.env.example` is only a
+template. Never hardcode the VPS URL in widgets/repositories — read
+`lib/core/config/env.dart`.
 
 ## Architecture (feature-first + clean layers)
 
@@ -36,7 +39,7 @@ lib/
   main.dart                  entry: ProviderScope + RepBiteApp
   app/                       root widget + SessionGate (lifecycle 7-day check)
   core/
-    config/                  Env (--dart-define)
+    config/                  Env (--dart-define-from-file)
     constants/               AppConstants, DB string constants (status/source/meal)
     database/
       tables/                Drift tables (this stage's deliverable)
