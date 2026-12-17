@@ -129,12 +129,20 @@ void main() {
 
     test('VPS 401 on Google token → AuthFailure, existing session untouched', () async {
       await session.saveSession(token: 'keep-me', userId: 'user-1');
-      final adapter = FakeAdapter(statusCode: 401, body: {'error': 'invalid id token'});
+      // Deployed BE shape: error = machine code, message = human text.
+      final adapter = FakeAdapter(statusCode: 401, body: {
+        'error': 'invalid_token',
+        'message': 'Google ID token tidak valid atau sudah kedaluwarsa.',
+      });
 
       await expectLater(
         repoWith(adapter).loginWithGoogle(),
         throwsA(
-          isA<AuthFailure>().having((e) => e.message, 'message', contains('invalid id token')),
+          isA<AuthFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('Google ID token tidak valid'),
+          ),
         ),
       );
       expect(await session.getToken(), 'keep-me');
@@ -147,6 +155,27 @@ void main() {
         throwsA(isA<SyncFailure>()),
       );
       expect(await session.getToken(), isNull);
+    });
+
+    test('loginWithIdToken exchanges directly (web credential path)', () async {
+      final adapter = FakeAdapter(
+        statusCode: 200,
+        body: {
+          'session_token': 'web-vps-token',
+          'user': {'id': 'user-9', 'email': 'w@b.c'},
+        },
+      );
+
+      final result = await repoWith(adapter).loginWithIdToken('gis-credential-token');
+
+      expect(result.sessionToken, 'web-vps-token');
+      expect(adapter.captured?.headers.containsKey('Authorization'), isFalse);
+      expect(
+        (adapter.captured!.data as Map<String, dynamic>)['id_token'],
+        'gis-credential-token',
+      );
+      expect(await session.getToken(), 'web-vps-token');
+      expect(session.current.userId, 'user-9');
     });
   });
 

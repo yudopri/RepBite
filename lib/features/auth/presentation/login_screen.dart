@@ -1,25 +1,74 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:repbite/core/config/env.dart';
+import 'package:repbite/core/providers/app_providers.dart';
 import 'package:repbite/features/auth/presentation/providers/auth_controller.dart';
+import 'package:repbite/features/auth/presentation/widgets/google_login_button.dart';
 
 /// Minimalist login: one button, per product spec.
 /// Shown by SessionGate whenever there is no valid local session —
 /// including after a 7-day expiry while fully offline.
-final class LoginScreen extends ConsumerWidget {
+final class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key, this.reason});
 
   /// `expired_7_days` | `unauthorized_401` | `no_session` | …
   final String? reason;
 
-  String? get _hint => switch (reason) {
-    'expired_7_days' => 'Sesi 7 hari berakhir. Masuk lagi untuk melanjutkan (data lokal tetap aman).',
+  @override
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
+
+final class _LoginScreenState extends ConsumerState<LoginScreen> {
+  StreamSubscription<GoogleSignInAccount?>? _webAccountSub;
+  bool _webExchangeStarted = false;
+
+  String? get _hint => switch (widget.reason) {
+    'expired_7_days' =>
+      'Sesi 7 hari berakhir. Masuk lagi untuk melanjutkan (data lokal tetap aman).',
     'unauthorized_401' => 'Sesi ditolak server. Silakan masuk dengan Google lagi.',
     _ => null,
   };
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      // Web: the GIS renderButton returns its credential here; the
+      // programmatic signIn() popup yields no idToken on web.
+      _webAccountSub = ref
+          .read(googleAuthServiceProvider)
+          .onCurrentUserChanged
+          .listen(_onWebAccount, onError: (_) {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _webAccountSub?.cancel();
+    super.dispose();
+  }
+
+  /// Web: GIS credential arrived — exchange it exactly once; a failed
+  /// exchange (error state set) re-arms for the next button tap.
+  void _onWebAccount(GoogleSignInAccount? account) {
+    if (account == null || _webExchangeStarted || !mounted) return;
+    _webExchangeStarted = true;
+    unawaited(_exchangeWebAccount(account));
+  }
+
+  Future<void> _exchangeWebAccount(GoogleSignInAccount account) async {
+    await ref.read(authControllerProvider.notifier).loginWithGoogleAccount(account);
+    if (mounted && ref.read(authControllerProvider).error != null) {
+      _webExchangeStarted = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final theme = Theme.of(context);
 
@@ -58,18 +107,10 @@ final class LoginScreen extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: 32),
-                FilledButton.icon(
-                  onPressed: auth.busy
-                      ? null
-                      : () => ref.read(authControllerProvider.notifier).loginWithGoogle(),
-                  icon: auth.busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.login),
-                  label: const Text('Continue with Google'),
+                GoogleLoginButton(
+                  busy: auth.busy,
+                  onPressed: () =>
+                      ref.read(authControllerProvider.notifier).loginWithGoogle(),
                 ),
                 if (auth.error != null) ...[
                   const SizedBox(height: 16),

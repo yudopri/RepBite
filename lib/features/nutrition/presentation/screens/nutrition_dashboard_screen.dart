@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +9,7 @@ import 'package:repbite/core/database/app_database.dart';
 import 'package:repbite/core/providers/app_providers.dart';
 import 'package:repbite/features/nutrition/presentation/providers/nutrition_providers.dart';
 import 'package:repbite/features/nutrition/presentation/screens/nutrition_forms.dart';
+import 'package:repbite/features/nutrition/presentation/widgets/photo_thumbnail.dart';
 
 /// Daily nutrition dashboard (100% offline):
 /// macro progress vs targets, 1-tap presets, manual entry, and photo
@@ -441,17 +441,7 @@ final class _NutritionDashboardState
   Widget _leading(NutritionLog log) {
     final path = log.localImagePath;
     if (path != null && path.isNotEmpty) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.file(
-          File(path),
-          width: 48,
-          height: 48,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) =>
-              const Icon(Icons.restaurant),
-        ),
-      );
+      return buildPhotoThumbnail(path);
     }
     return const Icon(Icons.restaurant);
   }

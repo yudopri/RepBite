@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:repbite/core/error/failures.dart';
 import 'package:repbite/core/network/api_endpoints.dart';
 import 'package:repbite/core/network/dio_client.dart';
@@ -21,13 +22,26 @@ final class AuthRepository {
   final Dio _dio;
   final SessionManager _session;
 
-  /// Full login flow. On success the session is persisted (token + user
-  /// id + `last_active_at = now`) and the app gate enters offline-capable
-  /// authenticated mode. Throws typed [AppFailure] on any failure —
-  /// nothing is persisted unless the VPS exchange fully succeeded.
+  /// Full login flow (mobile picker). On success the session is
+  /// persisted (token + user id + `last_active_at = now`) and the app
+  /// gate enters offline-capable authenticated mode. Throws typed
+  /// [AppFailure] on any failure — nothing is persisted unless the VPS
+  /// exchange fully succeeded.
   Future<AuthExchangeResult> loginWithGoogle() async {
     final idToken = await _google.signInAndGetIdToken();
+    return loginWithIdToken(idToken);
+  }
 
+  /// Web login flow: the account already came from the GIS button /
+  /// OneTap credential stream — only the exchange remains.
+  Future<AuthExchangeResult> loginWithGoogleAccount(GoogleSignInAccount account) async {
+    final idToken = await _google.idTokenFromAccount(account);
+    return loginWithIdToken(idToken);
+  }
+
+  /// Exchanges a Google `idToken` for a RepBite session and persists
+  /// it. Shared by the mobile picker and web credential paths.
+  Future<AuthExchangeResult> loginWithIdToken(String idToken) async {
     final Response<dynamic> response;
     try {
       response = await _dio.post<dynamic>(

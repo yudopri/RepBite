@@ -30,11 +30,13 @@ AppFailure mapDioException(DioException e) {
   return SyncFailure('Terjadi kesalahan jaringan.', e);
 }
 
-/// Human-readable server message when the Golang API returns
-/// `{"error": "..."}` / `{"message": "..."}` — falls back to [fallback].
+/// Human-readable server message. The deployed Golang API returns
+/// `{"error": "<code>", "message": "<human>"}` (e.g. `invalid_token`),
+/// so `message` wins; `error`/`detail` are fallbacks for the legacy
+/// `{"error": "<human>"}` shape still used by tests/dev stubs.
 String serverErrorMessage(Object? data, String fallback) {
   if (data is Map) {
-    final msg = data['error'] ?? data['message'] ?? data['detail'];
+    final msg = data['message'] ?? data['error'] ?? data['detail'];
     if (msg is String && msg.isNotEmpty) return msg;
   }
   return fallback;

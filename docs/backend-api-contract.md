@@ -16,7 +16,7 @@ memenuhi bentuk ini; client toleran terhadap beberapa alias kunci
   `DateTime` sebagai UTC. `updated_at` adalah jam **last-write-wins** —
   server **tidak boleh** menimpanya dengan waktu server saat push;
   simpan persis nilai dari client.
-- Error body disarankan `{"error": "<pesan manusia>"}` (dibaca client untuk ditampilkan).
+- Error body BE terdeploy: `{"error": "<kode mesin>", "message": "<pesan manusia>"}` — mis. `{"error":"invalid_token","message":"Google ID token tidak valid atau sudah kedaluwarsa."}`. Client membaca `message` lebih dulu, lalu fallback ke `error` untuk bentuk lama `{"error": "<pesan manusia>"}`.
 - Row soft-delete dikirim sebagai row biasa dengan `"is_deleted": true` —
   jangan hard-delete di server saat sync (client menyimpan tombstone).
 

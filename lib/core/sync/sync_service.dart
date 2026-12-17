@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
-import 'package:path/path.dart' as p;
 import 'package:repbite/core/config/env.dart';
 import 'package:repbite/core/constants/app_constants.dart';
 import 'package:repbite/core/database/app_database.dart';
@@ -13,6 +11,7 @@ import 'package:repbite/core/network/dio_client.dart';
 import 'package:repbite/core/network/error_mapper.dart';
 import 'package:repbite/core/session/session_manager.dart';
 import 'package:repbite/core/sync/connectivity_service.dart';
+import 'package:repbite/core/sync/photo_file.dart';
 import 'package:repbite/core/sync/sync_mappers.dart';
 
 /// Where a sync cycle currently is (drives the home-screen status chip).
@@ -247,12 +246,12 @@ final class SyncService {
     for (final row in rows) {
       final path = row.localImagePath;
       if (path == null || path.isEmpty) continue;
-      final file = File(path);
-      if (!await file.exists()) continue; // stays pending_photo; badge remains
+      final photo = await readPhotoFile(path);
+      if (photo == null) continue; // stays pending_photo; badge remains
 
       try {
         final form = FormData.fromMap({
-          'photo': await MultipartFile.fromFile(path, filename: p.basename(path)),
+          'photo': MultipartFile.fromBytes(photo.bytes, filename: photo.filename),
           'log_id': row.id,
           'logged_at': row.loggedAt.toUtc().toIso8601String(),
           'meal_type': row.mealType,
