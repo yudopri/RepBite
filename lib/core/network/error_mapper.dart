@@ -25,7 +25,13 @@ AppFailure mapDioException(DioException e) {
     return SyncFailure('Server bermasalah (HTTP $status). Data lokal tetap aman.', e);
   }
   if (status != null && status >= 400) {
-    return SyncFailure('Permintaan ditolak server (HTTP $status).', e);
+    return SyncFailure(
+      serverErrorMessage(
+        e.response?.data,
+        'Permintaan ditolak server (HTTP $status).',
+      ),
+      e,
+    );
   }
   return SyncFailure('Terjadi kesalahan jaringan.', e);
 }

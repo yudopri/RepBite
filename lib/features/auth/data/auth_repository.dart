@@ -68,7 +68,10 @@ final class AuthRepository {
       throw const AuthFailure('Respons server untuk login tidak valid.');
     }
     final result = AuthExchangeResult.fromJson(data);
-    await _session.saveSession(token: result.sessionToken, userId: result.user.id);
+    await _session.saveSession(
+      token: result.sessionToken,
+      userId: result.user?.id ?? '',
+    );
     return result;
   }
 

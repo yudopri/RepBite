@@ -127,6 +127,42 @@ void main() {
       expect(session.current.userId, 'user-7');
     });
 
+    test('deployed backend shape without user still persists the session', () async {
+      final adapter = FakeAdapter(
+        statusCode: 200,
+        body: {
+          'session_token': 'fresh-vps-token',
+          'expires_at': '2026-12-28T10:00:00Z',
+        },
+      );
+
+      final result = await repoWith(adapter).loginWithGoogle();
+
+      expect(result.sessionToken, 'fresh-vps-token');
+      expect(result.user, isNull);
+      expect(await session.getToken(), 'fresh-vps-token');
+      expect(session.current.isAuthenticated, isTrue);
+    });
+
+    test('VPS 403 whitelist error surfaces the server message', () async {
+      final adapter = FakeAdapter(statusCode: 403, body: {
+        'error': 'email_not_allowed',
+        'message': 'Email Google ini tidak diizinkan masuk.',
+      });
+
+      await expectLater(
+        repoWith(adapter).loginWithGoogle(),
+        throwsA(
+          isA<SyncFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('tidak diizinkan'),
+          ),
+        ),
+      );
+      expect(await session.getToken(), isNull);
+    });
+
     test('VPS 401 on Google token → AuthFailure, existing session untouched', () async {
       await session.saveSession(token: 'keep-me', userId: 'user-1');
       // Deployed BE shape: error = machine code, message = human text.

@@ -10,24 +10,25 @@ import 'package:repbite/core/error/failures.dart';
 /// keeps this class trivially replaceable in tests.
 final class GoogleAuthService {
   GoogleAuthService({GoogleSignIn? googleSignIn})
-    : _googleSignIn =
-          googleSignIn ??
-          GoogleSignIn(
-            // Web (GIS): clientId selects the Web OAuth client; the
-            // `<meta name="google-signin-client_id">` tag is only a
-            // fallback when this is null. serverClientId MUST stay null
-            // on web — google_sign_in_web asserts it in initWithParams,
-            // which crashes every debug web login before any popup.
-            clientId: kIsWeb && Env.googleWebClientId.isNotEmpty
-                ? Env.googleWebClientId
-                : null,
-            // Mobile: the Golang backend verifies the idToken audience
-            // against this Web client ID. clientId is ignored on
-            // Android, serverClientId is the supported knob there.
-            serverClientId: !kIsWeb && Env.googleWebClientId.isNotEmpty
-                ? Env.googleWebClientId
-                : null,
-          );
+      : _googleSignIn = googleSignIn ??
+            GoogleSignIn(
+              // Web (GIS): clientId selects the Web OAuth client; the
+              // `<meta name="google-signin-client_id">` tag is only a
+              // fallback when this is null. serverClientId MUST stay null
+              // on web — google_sign_in_web asserts it in initWithParams,
+              // which crashes every debug web login before any popup.
+              clientId:
+                  kIsWeb && Env.isValidGoogleWebClientId(Env.googleWebClientId)
+                      ? Env.googleWebClientId
+                      : null,
+              // Mobile: the Golang backend verifies the idToken audience
+              // against this Web client ID. clientId is ignored on
+              // Android, serverClientId is the supported knob there.
+              serverClientId:
+                  !kIsWeb && Env.isValidGoogleWebClientId(Env.googleWebClientId)
+                      ? Env.googleWebClientId
+                      : null,
+            );
 
   final GoogleSignIn _googleSignIn;
 

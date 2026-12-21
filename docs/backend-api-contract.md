@@ -39,6 +39,8 @@ Response `200`:
 
 Server memverifikasi `id_token` terhadap audience Web client ID
 (`GOOGLE_WEB_CLIENT_ID`). Token Google tidak valid → `401 {"error": "..."}`.
+Client juga menerima bentuk tanpa `user` (`{"session_token","expires_at"}`)
+untuk kompatibilitas dengan backend yang belum mengirim profil.
 
 Client sesudahnya: simpan `session_token` + `user.id` + `last_active_at=now`
 di secure storage (`SessionManager.saveSession`).

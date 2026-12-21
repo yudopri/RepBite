@@ -24,6 +24,10 @@ flutter test
 Copy-Item .env.example .env
 # Edit .env with the backend URL and Google Web client ID.
 flutter run --dart-define-from-file=.env
+
+# Release APK — must pass the same env file, or it ships with empty
+# defaults (emulator-only BASE_URL, no Google client ID → login fails):
+flutter build apk --release --dart-define-from-file=.env
 ```
 
 `BASE_URL` defaults to `http://10.0.2.2:8080` (Android emulator → host).
