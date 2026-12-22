@@ -288,11 +288,12 @@ Map<String, dynamic> foodPresetToJson(FoodPreset r) => {
   'meal_type': r.mealType,
   'category': r.category,
   'notes': r.notes,
-  'serving_grams': r.servingGrams,
-  'calories_kcal': r.caloriesKcal,
+  // Macro keys follow the deployed BE contract (Indonesian names).
+  'serving_gram': r.servingGrams,
+  'kalori_kkal': r.caloriesKcal,
   'protein_g': r.proteinG,
-  'carbs_g': r.carbsG,
-  'fat_g': r.fatG,
+  'karbohidrat_g': r.carbsG,
+  'lemak_g': r.fatG,
   'usage_count': r.usageCount,
   'last_used_at': _iso(r.lastUsedAt),
 };
@@ -329,15 +330,17 @@ Map<String, dynamic> nutritionLogToJson(NutritionLog r) => {
   'logged_at': _iso(r.loggedAt),
   'meal_type': r.mealType,
   'source': r.source,
-  'food_preset_id': r.foodPresetId,
-  'name': r.name,
+  // Keys follow the deployed BE contract: it only reads the Indonesian
+  // column names and rejects the batch (400) when food_name is absent.
+  'preset_id': r.foodPresetId,
+  'food_name': r.name,
   'brand': r.brand,
   'notes': r.notes,
-  'grams': r.grams,
-  'calories_kcal': r.caloriesKcal,
+  'estimasi_gram': r.grams,
+  'kalori_kkal': r.caloriesKcal,
   'protein_g': r.proteinG,
-  'carbs_g': r.carbsG,
-  'fat_g': r.fatG,
+  'karbohidrat_g': r.carbsG,
+  'lemak_g': r.fatG,
   // local_image_path intentionally omitted: device-only.
   'remote_image_url': r.remoteImageUrl,
   'ai_confidence': r.aiConfidence,
@@ -356,15 +359,17 @@ NutritionLogsCompanion? nutritionLogFromJson(Map<String, dynamic> j) {
     loggedAt: Value(loggedAt),
     mealType: Value(MealType.values.contains(mealRaw) ? mealRaw : MealType.snack),
     source: Value(NutritionSource.values.contains(sourceRaw) ? sourceRaw : NutritionSource.manual),
-    foodPresetId: Value(_str(j, ['food_preset_id', 'foodPresetId'])),
+    foodPresetId: Value(_str(j, ['food_preset_id', 'foodPresetId', 'preset_id'])),
     name: Value(name),
     brand: Value(_str(j, ['brand'])),
     notes: Value(_str(j, ['notes'])),
-    grams: Value(_dbl(j, ['grams', 'weight_g', 'amount_g']) ?? 100),
-    caloriesKcal: Value(_dbl(j, ['calories_kcal', 'caloriesKcal', 'calories']) ?? 0),
+    // Indonesian aliases: the deployed BE's photo-analysis rows use
+    // estimasi_gram/kalori_kkal/karbohidrat_g/lemak_g.
+    grams: Value(_dbl(j, ['grams', 'weight_g', 'amount_g', 'estimasi_gram']) ?? 100),
+    caloriesKcal: Value(_dbl(j, ['calories_kcal', 'caloriesKcal', 'calories', 'kalori_kkal']) ?? 0),
     proteinG: Value(_dbl(j, ['protein_g', 'proteinG', 'protein']) ?? 0),
-    carbsG: Value(_dbl(j, ['carbs_g', 'carbsG', 'carbs']) ?? 0),
-    fatG: Value(_dbl(j, ['fat_g', 'fatG', 'fat']) ?? 0),
+    carbsG: Value(_dbl(j, ['carbs_g', 'carbsG', 'carbs', 'karbohidrat_g', 'karbohidrat']) ?? 0),
+    fatG: Value(_dbl(j, ['fat_g', 'fatG', 'fat', 'lemak_g']) ?? 0),
     // localImagePath: absent — server payloads never own the device path.
     remoteImageUrl: Value(_str(j, ['remote_image_url', 'remoteImageUrl', 'image_url'])),
     aiConfidence: Value(_dbl(j, ['ai_confidence', 'aiConfidence', 'confidence'])),
@@ -417,6 +422,7 @@ final class AnalyzedPhoto {
     this.fatG,
     this.confidence,
     this.imageUrl,
+    this.remoteLogIds = const [],
   });
 
   final String? name;
@@ -429,6 +435,13 @@ final class AnalyzedPhoto {
   final double? confidence;
   final String? imageUrl;
 
+  /// Ids of nutrition_logs the SERVER created for this photo (deployed BE
+  /// returns `logs[]`, one row per detected item, with its own ids — our
+  /// `log_id` is ignored). Non-empty means: retire the local placeholder
+  /// row and let those rows arrive via pull, instead of overwriting the
+  /// placeholder with aggregated macros (which would double-count).
+  final List<String> remoteLogIds;
+
   /// A result is only safe to overwrite local estimates when it carries
   /// at least a food name; macros may legitimately be zero for water etc.
   bool get hasUsableName => name != null && name!.trim().isNotEmpty;
@@ -436,6 +449,12 @@ final class AnalyzedPhoto {
 
 /// Tolerant parser: flat root, or nested under `log`/`result`/`data`/
 /// `nutrition` (nested keys win). Returns null when nothing usable exists.
+///
+/// Also understands the DEPLOYED backend's multi-item shape:
+/// `{logs: [...], items: [{nama_makanan, estimasi_gram, kalori_kkal, ...}],
+/// total: {estimasi_gram, kalori_kkal, protein_g, karbohidrat_g, lemak_g}}`
+/// where macros/name come from `total` + the item names, and `logs[]`
+/// carries the server-created row ids (see [AnalyzedPhoto.remoteLogIds]).
 AnalyzedPhoto? parseAnalyzePhotoResponse(Object? data) {
   if (data is! Map) return null;
   final root = Map<String, dynamic>.from(data);
@@ -445,16 +464,63 @@ AnalyzedPhoto? parseAnalyzePhotoResponse(Object? data) {
     if (nested is Map) merged.addAll(Map<String, dynamic>.from(nested));
   }
 
+  // Server-created rows (deployed BE): collect ids; use `total` for the
+  // aggregated macros and the joined item names as the display name.
+  final remoteLogIds = <String>[];
+  final logsRaw = root['logs'];
+  if (logsRaw is List) {
+    for (final entry in logsRaw) {
+      if (entry is Map) {
+        final id = entry['id'];
+        if (id is String && id.isNotEmpty) remoteLogIds.add(id);
+      }
+    }
+  }
+  final totalRaw = root['total'];
+  if (totalRaw is Map) merged.addAll(Map<String, dynamic>.from(totalRaw));
+  final itemsRaw = root['items'];
+  if (itemsRaw is List && itemsRaw.isNotEmpty) {
+    final names = <String>[];
+    for (final entry in itemsRaw) {
+      if (entry is Map) {
+        final n = _str(Map<String, dynamic>.from(entry),
+            ['nama_makanan', 'name', 'food_name']);
+        if (n != null) names.add(n);
+      }
+    }
+    if (names.isNotEmpty) {
+      final joined = names.join(', ');
+      merged['name'] =
+          joined.length > 200 ? joined.substring(0, 200) : joined;
+    }
+  }
+  // Fallback only: first server log (+ its photo_analysis.total) fills
+  // anything still missing (e.g. a response with `logs` but no `total`).
+  if (logsRaw is List && logsRaw.isNotEmpty && logsRaw.first is Map) {
+    final first = Map<String, dynamic>.from(logsRaw.first);
+    final analysis = first['photo_analysis'];
+    final analysisTotal =
+        analysis is Map && analysis['total'] is Map
+            ? Map<String, dynamic>.from(analysis['total'])
+            : const <String, dynamic>{};
+    for (final source in [first, analysisTotal]) {
+      for (final k in source.keys) {
+        merged.putIfAbsent(k, () => source[k]);
+      }
+    }
+  }
+
   final result = AnalyzedPhoto(
-    name: _str(merged, ['name', 'food_name', 'title', 'label']),
+    name: _str(merged, ['name', 'food_name', 'nama_makanan', 'title', 'label']),
     brand: _str(merged, ['brand']),
-    grams: _dbl(merged, ['grams', 'weight_g', 'amount_g', 'serving_grams']),
-    caloriesKcal: _dbl(merged, ['calories_kcal', 'caloriesKcal', 'calories', 'energy_kcal']),
+    grams: _dbl(merged, ['grams', 'weight_g', 'amount_g', 'serving_grams', 'estimasi_gram']),
+    caloriesKcal: _dbl(merged, ['calories_kcal', 'caloriesKcal', 'calories', 'energy_kcal', 'kalori_kkal']),
     proteinG: _dbl(merged, ['protein_g', 'proteinG', 'protein']),
-    carbsG: _dbl(merged, ['carbs_g', 'carbsG', 'carbs', 'carbohydrates_g', 'carbohydrate_g']),
-    fatG: _dbl(merged, ['fat_g', 'fatG', 'fat']),
+    carbsG: _dbl(merged, ['carbs_g', 'carbsG', 'carbs', 'carbohydrates_g', 'carbohydrate_g', 'karbohidrat_g', 'karbohidrat']),
+    fatG: _dbl(merged, ['fat_g', 'fatG', 'fat', 'lemak_g']),
     confidence: _dbl(merged, ['confidence', 'ai_confidence', 'aiConfidence']),
     imageUrl: _str(merged, ['image_url', 'remote_image_url', 'remoteImageUrl', 'url']),
+    remoteLogIds: remoteLogIds,
   );
   return result.hasUsableName ? result : null;
 }

@@ -89,31 +89,36 @@ Fields:
 
 | Field | Isi |
 |---|---|
-| `photo` | file JPEG hasil kompres client (maks 800×800, quality 75) |
+| `image` (client juga mengirim salinan yang sama sebagai `photo`) | file JPEG hasil kompres client (maks 800×800, quality 75). BE ter-deploy membaca field `image` dan menolak `400 invalid_multipart` bila hanya `photo` yang dikirim — karena itu client mengirim keduanya. |
 | `log_id` | UUID row `nutrition_logs` lokal |
 | `logged_at` | ISO-8601 UTC waktu makan |
 | `meal_type` | `breakfast|lunch|dinner|snack` |
 
-Response `200` (flat atau bersarang di `log`/`result`/`data`/`nutrition` — client menerima keduanya):
+Response `201` dari BE ter-deploy berbentuk multi-item (bukan flat):
 
 ```json
 {
-  "name": "Nasi ayam",
-  "brand": null,
-  "grams": 200,
-  "calories_kcal": 500,
-  "protein_g": 30,
-  "carbs_g": 55,
-  "fat_g": 18,
-  "confidence": 0.9,
-  "image_url": "https://<vps>/uploads/<log_id>.jpg"
+  "logs": [ { "id": "<server-uuid>", "logged_at": "...", "meal_type": "lunch",
+              "food_name": "nasi putih", "estimasi_gram": 150, "kalori_kkal": 195,
+              "protein_g": 4.3, "karbohidrat_g": 42.8, "lemak_g": 0.5,
+              "source": "photo_ai", "preset_id": null,
+              "photo_analysis": { "items": [ { "nama_makanan": "nasi putih", "...": "..." } ],
+                                  "total": { "estimasi_gram": 435, "kalori_kkal": 927,
+                                             "protein_g": 50.3, "karbohidrat_g": 69.3, "lemak_g": 49 } } } ],
+  "items": [ { "nama_makanan": "nasi putih", "estimasi_gram": 150, "kalori_kkal": 195, "...": "..." } ],
+  "total": { "estimasi_gram": 435, "kalori_kkal": 927, "protein_g": 50.3, "karbohidrat_g": 69.3, "lemak_g": 49 }
 }
 ```
 
-Client menimpa `name/grams/calories_kcal/protein_g/carbs_g/fat_g/ai_confidence/remote_image_url`
-lokal dengan nilai ini lalu menandai synced. Response tanpa `name` yang usable
-dianggap gagal → row tetap `pending_photo` dan di-retry siklus berikutnya.
-Gagal jaringan/5xx pada satu foto tidak menggagalkan foto lain dalam antrean.
+Artinya BE membuat **row `nutrition_logs` sendiri per item** (id server baru;
+`log_id` dari client diabaikan). Client karena itu **tidak** menimpa row lokal
+dengan makro agregat — row placeholder lokal dipensiunkan (soft-delete +
+synced tanpa tombstone push) dan row-row server diambil lewat pull pada siklus
+yang sama, supaya makro tidak terhitung ganda dan retry tidak membuat duplikat.
+Bentuk datar lama (`{name, calories_kcal, carbs_g, ...}`) tetap didukung parser
+client untuk kompatibilitas. Response tanpa nama makanan yang usable dianggap
+gagal → row tetap `pending_photo` dan di-retry siklus berikutnya. Gagal
+jaringan/5xx pada satu foto tidak menggagalkan foto lain dalam antrean.
 
 ## 4. Pull perubahan server
 

@@ -98,6 +98,7 @@ final class SyncService {
   final StreamController<SyncStatus> _controller = StreamController<SyncStatus>.broadcast();
   SyncStatus _current = const SyncStatus.idle();
   Future<SyncReport>? _inFlight;
+  bool _rerunRequested = false;
   StreamSubscription<bool>? _connectivitySub;
 
   SyncStatus get current => _current;
@@ -116,7 +117,32 @@ final class SyncService {
   // `trigger` is retained for future telemetry/logging hooks.
   // ignore: unused_parameter
   Future<SyncReport> syncNow({String trigger = 'manual'}) {
-    return _inFlight ??= _run(trigger).whenComplete(() => _inFlight = null);
+    final inFlight = _inFlight;
+    if (inFlight != null) {
+      // A caller (e.g. a photo just logged) needs a cycle that *sees* its
+      // new work: flag a follow-up run instead of silently joining a cycle
+      // that already passed the photo-upload query.
+      _rerunRequested = true;
+      return inFlight;
+    }
+    late final Future<SyncReport> future;
+    future = _runLoop(trigger).whenComplete(() {
+      if (identical(_inFlight, future)) _inFlight = null;
+    });
+    _inFlight = future;
+    return future;
+  }
+
+  Future<SyncReport> _runLoop(String trigger) async {
+    var report = await _run(trigger);
+    while (_rerunRequested) {
+      _rerunRequested = false;
+      // Offline/unauthenticated cycles never touched the network queue —
+      // re-running immediately would just spin.
+      if (report.skippedReason != null) break;
+      report = await _run(trigger);
+    }
+    return report;
   }
 
   Future<SyncReport> _run(String trigger) async {
@@ -129,28 +155,63 @@ final class SyncService {
       return const SyncReport(skippedReason: 'unauthenticated');
     }
 
+    var pushed = 0;
+    var uploaded = 0;
+    var pulled = 0;
+    AppFailure? firstError;
+
+    // Phases are isolated: a failing JSON push (e.g. the server rejects
+    // one template row) must not strand pending photos forever, and a
+    // failing pull must not hide that photos were uploaded. Only a 401
+    // aborts the cycle (the interceptor already wiped the session).
+    Future<void> phase(Future<void> Function() body) async {
+      try {
+        await body();
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 401) rethrow;
+        firstError ??= mapDioException(e);
+      } catch (e) {
+        firstError ??= SyncFailure('Sinkronisasi gagal.', e);
+      }
+    }
+
     try {
       _emit(_current.copyWith(phase: SyncPhase.pushing, lastError: null));
-      final pushed = await _pushJson();
+      await phase(() async => pushed = await _pushJson());
 
       _emit(_current.copyWith(phase: SyncPhase.uploadingPhotos));
-      final uploaded = await _uploadPendingPhotos();
+      await phase(() async {
+        final result = await _uploadPendingPhotos();
+        uploaded = result.uploaded;
+        if (result.errorMessage != null) {
+          firstError ??= SyncFailure(result.errorMessage!);
+        }
+      });
 
       _emit(_current.copyWith(phase: SyncPhase.pulling));
-      final pulled = await _pull();
-
-      final now = DateTime.now();
-      _emit(SyncStatus(SyncPhase.done, lastSyncAt: now));
-      return SyncReport(pushedJson: pushed, uploadedPhotos: uploaded, pulled: pulled);
+      await phase(() async => pulled = await _pull());
     } on DioException catch (e) {
       final failure = mapDioException(e);
       _emit(_current.copyWith(phase: SyncPhase.failed, lastError: failure.message));
-      return SyncReport(error: failure);
+      return SyncReport(
+          pushedJson: pushed, uploadedPhotos: uploaded, pulled: pulled, error: failure);
     } catch (e) {
       final failure = SyncFailure('Sinkronisasi gagal.', e);
       _emit(_current.copyWith(phase: SyncPhase.failed, lastError: failure.message));
-      return SyncReport(error: failure);
+      return SyncReport(
+          pushedJson: pushed, uploadedPhotos: uploaded, pulled: pulled, error: failure);
     }
+
+    final error = firstError;
+    if (error != null) {
+      _emit(_current.copyWith(phase: SyncPhase.failed, lastError: error.message));
+      return SyncReport(
+          pushedJson: pushed, uploadedPhotos: uploaded, pulled: pulled, error: error);
+    }
+
+    final now = DateTime.now();
+    _emit(SyncStatus(SyncPhase.done, lastSyncAt: now));
+    return SyncReport(pushedJson: pushed, uploadedPhotos: uploaded, pulled: pulled);
   }
 
   // ── Push ────────────────────────────────────────────────────────────────
@@ -239,18 +300,29 @@ final class SyncService {
 
   // ── Photo upload queue ──────────────────────────────────────────────────
 
-  Future<int> _uploadPendingPhotos() async {
+  Future<({int uploaded, String? errorMessage})> _uploadPendingPhotos() async {
     final rows = await _db.nutritionDao.retryablePhotoLogs(limit: _batchSize);
     var uploaded = 0;
+    String? errorMessage;
 
     for (final row in rows) {
       final path = row.localImagePath;
       if (path == null || path.isEmpty) continue;
       final photo = await readPhotoFile(path);
-      if (photo == null) continue; // stays pending_photo; badge remains
+      if (photo == null) {
+        // File gone from disk: keep pending_photo (badge stays), but say so
+        // instead of failing silently forever.
+        errorMessage ??= 'File foto tidak ditemukan di perangkat.';
+        continue;
+      }
 
       try {
         final form = FormData.fromMap({
+          // The deployed backend reads the file from field `image`
+          // (400 invalid_multipart otherwise); the contract doc says
+          // `photo`. Send the same bytes under both names so either
+          // backend version accepts the upload.
+          'image': MultipartFile.fromBytes(photo.bytes, filename: photo.filename),
           'photo': MultipartFile.fromBytes(photo.bytes, filename: photo.filename),
           'log_id': row.id,
           'logged_at': row.loggedAt.toUtc().toIso8601String(),
@@ -267,30 +339,68 @@ final class SyncService {
         );
 
         final analyzed = parseAnalyzePhotoResponse(response.data);
-        if (analyzed == null) continue; // unusable body → stays queued
+        if (analyzed == null) {
+          errorMessage ??= 'Respons analisis AI tidak berisi nama makanan.';
+          await _db.nutritionDao.markFailed(row.id);
+          continue;
+        }
+
+        if (analyzed.remoteLogIds.isNotEmpty) {
+          // Deployed BE created its OWN nutrition_logs rows for this photo
+          // (one per item, server ids) and ignored our log_id. Retire the
+          // local placeholder (deleted + synced, so no tombstone push) and
+          // let the pull phase in this same cycle fetch the server rows —
+          // copying aggregated macros onto the placeholder as well would
+          // double-count them in the dashboard.
+          await _db.nutritionDao.softDeleteLog(row.id);
+          await _db.nutritionDao.markSynced(row.id);
+          uploaded++;
+          continue;
+        }
 
         await _db.nutritionDao.markSynced(
           row.id,
           remoteAiResult: NutritionLogsCompanion(
             name: Value(analyzed.name!),
             brand: Value(analyzed.brand),
-            grams: Value(analyzed.grams ?? row.grams),
-            caloriesKcal: Value(analyzed.caloriesKcal ?? row.caloriesKcal),
-            proteinG: Value(analyzed.proteinG ?? row.proteinG),
-            carbsG: Value(analyzed.carbsG ?? row.carbsG),
-            fatG: Value(analyzed.fatG ?? row.fatG),
+            grams: Value(_positiveOr(analyzed.grams, row.grams)),
+            caloriesKcal: Value(_nonNegativeOr(analyzed.caloriesKcal, row.caloriesKcal)),
+            proteinG: Value(_nonNegativeOr(analyzed.proteinG, row.proteinG)),
+            carbsG: Value(_nonNegativeOr(analyzed.carbsG, row.carbsG)),
+            fatG: Value(_nonNegativeOr(analyzed.fatG, row.fatG)),
             remoteImageUrl: Value(analyzed.imageUrl ?? row.remoteImageUrl),
-            aiConfidence: Value(analyzed.confidence ?? row.aiConfidence),
+            aiConfidence: Value(_normalizeConfidence(analyzed.confidence) ?? row.aiConfidence),
           ),
         );
         uploaded++;
       } on DioException catch (e) {
         if (e.response?.statusCode == 401) rethrow; // session dead — abort cycle
-        // Otherwise: leave the row pending_photo and try the next photo.
+        // Record the real server/network reason and mark the row failed
+        // (still retryable) instead of silently looping on "waiting for
+        // connection" — the UI surfaces this message + a manual retry.
+        errorMessage ??= mapDioException(e).message;
+        await _db.nutritionDao.markFailed(row.id);
         continue;
       }
     }
-    return uploaded;
+    return (uploaded: uploaded, errorMessage: errorMessage);
+  }
+
+  /// AI macros must satisfy the table CHECKs (grams > 0, macros >= 0):
+  /// a rogue negative/zero from the server falls back to the local estimate
+  /// instead of aborting the whole sync with a constraint error.
+  static double _nonNegativeOr(double? value, double fallback) =>
+      (value == null || !value.isFinite || value < 0) ? fallback : value;
+
+  static double _positiveOr(double? value, double fallback) =>
+      (value == null || !value.isFinite || value <= 0) ? fallback : value;
+
+  /// `ai_confidence` CHECK is 0..1, but servers occasionally answer with a
+  /// percentage (85 instead of 0.85) — normalize instead of violating it.
+  static double? _normalizeConfidence(double? value) {
+    if (value == null || !value.isFinite) return null;
+    final fraction = value > 1 ? value / 100 : value;
+    return fraction.clamp(0.0, 1.0);
   }
 
   // ── Pull (LWW) ──────────────────────────────────────────────────────────

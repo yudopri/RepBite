@@ -12,40 +12,64 @@ import 'package:repbite/core/utils/id_generator.dart';
 Future<void> showSplitForm(BuildContext context, WidgetRef ref, {Split? existing}) {
   final name = TextEditingController(text: existing?.name ?? '');
   final desc = TextEditingController(text: existing?.description ?? '');
+  String? nameError;
   return showDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(existing == null ? 'Split baru' : 'Ubah split'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Nama split (mis. Push/Pull/Legs)')),
-          TextField(controller: desc, decoration: const InputDecoration(labelText: 'Deskripsi (opsional)')),
+    builder: (context) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: Text(existing == null ? 'Split baru' : 'Ubah split'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: name,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'Nama split (mis. Push/Pull/Legs)',
+                errorText: nameError,
+              ),
+              onChanged: (_) {
+                if (nameError != null) setDialogState(() => nameError = null);
+              },
+            ),
+            TextField(controller: desc, decoration: const InputDecoration(labelText: 'Deskripsi (opsional)')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () async {
+              final trimmed = name.text.trim();
+              if (trimmed.isEmpty) {
+                setDialogState(() => nameError = 'Nama split wajib diisi.');
+                return;
+              }
+              final now = DateTime.now();
+              try {
+                await ref.read(splitDaoProvider).upsertSplit(
+                  SplitsCompanion(
+                    id: Value(existing?.id ?? IdGenerator.newId()),
+                    name: Value(trimmed),
+                    description: Value(desc.text.trim().isEmpty ? null : desc.text.trim()),
+                    isActive: Value(existing?.isActive ?? true),
+                    sortOrder: Value(existing?.sortOrder ?? 0),
+                    createdAt: Value(existing?.createdAt ?? now),
+                    updatedAt: Value(now),
+                  ),
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Gagal menyimpan split: $e')));
+                }
+                return;
+              }
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Simpan'),
+          ),
         ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-        FilledButton(
-          onPressed: () async {
-            final trimmed = name.text.trim();
-            if (trimmed.isEmpty) return;
-            final now = DateTime.now();
-            await ref.read(splitDaoProvider).upsertSplit(
-              SplitsCompanion(
-                id: Value(existing?.id ?? IdGenerator.newId()),
-                name: Value(trimmed),
-                description: Value(desc.text.trim().isEmpty ? null : desc.text.trim()),
-                isActive: Value(existing?.isActive ?? true),
-                sortOrder: Value(existing?.sortOrder ?? 0),
-                createdAt: Value(existing?.createdAt ?? now),
-                updatedAt: Value(now),
-              ),
-            );
-            if (context.mounted) Navigator.pop(context);
-          },
-          child: const Text('Simpan'),
-        ),
-      ],
     ),
   );
 }
@@ -58,6 +82,7 @@ Future<void> showWorkoutDayForm(
 }) {
   final name = TextEditingController(text: existing?.name ?? '');
   var weekday = existing?.weekday; // null = fleksibel
+  String? nameError;
   return showDialog<void>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -66,7 +91,17 @@ Future<void> showWorkoutDayForm(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Nama hari (mis. Upper A)')),
+            TextField(
+              controller: name,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'Nama hari (mis. Upper A)',
+                errorText: nameError,
+              ),
+              onChanged: (_) {
+                if (nameError != null) setDialogState(() => nameError = null);
+              },
+            ),
             const SizedBox(height: 12),
             DropdownButtonFormField<int?>(
               value: weekday,
@@ -90,19 +125,30 @@ Future<void> showWorkoutDayForm(
           FilledButton(
             onPressed: () async {
               final trimmed = name.text.trim();
-              if (trimmed.isEmpty) return;
+              if (trimmed.isEmpty) {
+                setDialogState(() => nameError = 'Nama hari wajib diisi.');
+                return;
+              }
               final now = DateTime.now();
-              await ref.read(splitDaoProvider).upsertWorkoutDay(
-                WorkoutDaysCompanion(
-                  id: Value(existing?.id ?? IdGenerator.newId()),
-                  splitId: Value(existing?.splitId ?? splitId),
-                  name: Value(trimmed),
-                  weekday: Value(weekday),
-                  sortOrder: Value(existing?.sortOrder ?? 0),
-                  createdAt: Value(existing?.createdAt ?? now),
-                  updatedAt: Value(now),
-                ),
-              );
+              try {
+                await ref.read(splitDaoProvider).upsertWorkoutDay(
+                  WorkoutDaysCompanion(
+                    id: Value(existing?.id ?? IdGenerator.newId()),
+                    splitId: Value(existing?.splitId ?? splitId),
+                    name: Value(trimmed),
+                    weekday: Value(weekday),
+                    sortOrder: Value(existing?.sortOrder ?? 0),
+                    createdAt: Value(existing?.createdAt ?? now),
+                    updatedAt: Value(now),
+                  ),
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Gagal menyimpan hari latihan: $e')));
+                }
+                return;
+              }
               if (context.mounted) Navigator.pop(context);
             },
             child: const Text('Simpan'),
@@ -127,6 +173,7 @@ Future<void> showExerciseForm(
   final increment = TextEditingController(text: '${existing?.weightIncrementKg ?? 2.5}');
   final rest = TextEditingController(text: '${existing?.restSeconds ?? 90}');
   var muscle = existing?.muscleGroup ?? MuscleGroup.other;
+  String? nameError;
 
   Widget numField(String label, TextEditingController c, {bool decimal = false}) {
     return Padding(
@@ -148,7 +195,17 @@ Future<void> showExerciseForm(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: name, autofocus: existing == null, decoration: const InputDecoration(labelText: 'Nama gerakan')),
+              TextField(
+                controller: name,
+                autofocus: existing == null,
+                decoration: InputDecoration(
+                  labelText: 'Nama gerakan',
+                  errorText: nameError,
+                ),
+                onChanged: (_) {
+                  if (nameError != null) setDialogState(() => nameError = null);
+                },
+              ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: MuscleGroup.values.contains(muscle) ? muscle : MuscleGroup.other,
@@ -170,27 +227,43 @@ Future<void> showExerciseForm(
           FilledButton(
             onPressed: () async {
               final trimmed = name.text.trim();
-              if (trimmed.isEmpty) return;
-              int parseInt(TextEditingController c, int fallback) => int.tryParse(c.text.trim()) ?? fallback;
-              double? parseDouble(TextEditingController c) => double.tryParse(c.text.trim());
+              if (trimmed.isEmpty) {
+                setDialogState(() => nameError = 'Nama gerakan wajib diisi.');
+                return;
+              }
+              // Accept Indonesian decimal commas ("2,5") as well as dots.
+              String normalized(TextEditingController c) =>
+                  c.text.trim().replaceAll(',', '.');
+              int parseInt(TextEditingController c, int fallback) =>
+                  int.tryParse(normalized(c)) ?? fallback;
+              double? parseDouble(TextEditingController c) =>
+                  double.tryParse(normalized(c));
               final now = DateTime.now();
-              await ref.read(splitDaoProvider).upsertExercise(
-                ExercisesCompanion(
-                  id: Value(existing?.id ?? IdGenerator.newId()),
-                  workoutDayId: Value(existing?.workoutDayId ?? workoutDayId),
-                  name: Value(trimmed),
-                  muscleGroup: Value(muscle),
-                  targetSets: Value(parseInt(sets, 3).clamp(1, 99)),
-                  targetRepsMin: Value(parseInt(repsMin, 6).clamp(1, 999)),
-                  targetRepsMax: Value((parseInt(repsMax, 10)).clamp(parseInt(repsMin, 6), 999)),
-                  targetWeightKg: Value(parseDouble(weight)),
-                  weightIncrementKg: Value(parseDouble(increment) ?? 2.5),
-                  restSeconds: Value(parseInt(rest, 90).clamp(0, 3600)),
-                  sortOrder: Value(existing?.sortOrder ?? 0),
-                  createdAt: Value(existing?.createdAt ?? now),
-                  updatedAt: Value(now),
-                ),
-              );
+              try {
+                await ref.read(splitDaoProvider).upsertExercise(
+                  ExercisesCompanion(
+                    id: Value(existing?.id ?? IdGenerator.newId()),
+                    workoutDayId: Value(existing?.workoutDayId ?? workoutDayId),
+                    name: Value(trimmed),
+                    muscleGroup: Value(muscle),
+                    targetSets: Value(parseInt(sets, 3).clamp(1, 99)),
+                    targetRepsMin: Value(parseInt(repsMin, 6).clamp(1, 999)),
+                    targetRepsMax: Value((parseInt(repsMax, 10)).clamp(parseInt(repsMin, 6), 999)),
+                    targetWeightKg: Value(parseDouble(weight)),
+                    weightIncrementKg: Value(parseDouble(increment) ?? 2.5),
+                    restSeconds: Value(parseInt(rest, 90).clamp(0, 3600)),
+                    sortOrder: Value(existing?.sortOrder ?? 0),
+                    createdAt: Value(existing?.createdAt ?? now),
+                    updatedAt: Value(now),
+                  ),
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Gagal menyimpan gerakan: $e')));
+                }
+                return;
+              }
               if (context.mounted) Navigator.pop(context);
             },
             child: const Text('Simpan'),

@@ -141,7 +141,18 @@ final class _SplitCard extends ConsumerWidget {
               for (final day in days) _DayTile(day: day),
             ],
           ),
-          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => unawaited(
+                    showWorkoutDayForm(context, ref, splitId: split.id)),
+                icon: const Icon(Icons.add),
+                label: const Text('Tambah hari'),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -209,6 +220,18 @@ final class _DayTile extends ConsumerWidget {
                 ),
               ),
           ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () =>
+                  unawaited(showExerciseForm(context, ref, workoutDayId: day.id)),
+              icon: const Icon(Icons.playlist_add),
+              label: const Text('Tambah gerakan'),
+            ),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

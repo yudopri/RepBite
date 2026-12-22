@@ -22,7 +22,17 @@ AppFailure mapDioException(DioException e) {
   }
 
   if (status != null && status >= 500) {
-    return SyncFailure('Server bermasalah (HTTP $status). Data lokal tetap aman.', e);
+    // Surface the server's human `message` when present (e.g. "Layanan
+    // analisis AI sedang tidak tersedia…") so the UI shows the real
+    // reason — but never the machine `error` code, which stays internal.
+    final data = e.response?.data;
+    final serverMessage = data is Map ? data['message'] : null;
+    return SyncFailure(
+      serverMessage is String && serverMessage.isNotEmpty
+          ? serverMessage
+          : 'Server bermasalah (HTTP $status). Data lokal tetap aman.',
+      e,
+    );
   }
   if (status != null && status >= 400) {
     return SyncFailure(

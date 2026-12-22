@@ -87,15 +87,32 @@ final class _NutritionDashboardState
           await ref.read(foodPhotoServiceProvider).pickCompressAndSave(source);
       if (path == null || !mounted) return;
       final day = ref.read(selectedNutritionDateProvider);
-      await ref.read(nutritionServiceProvider).logPhoto(
+      final logId = await ref.read(nutritionServiceProvider).logPhoto(
             localImagePath: path,
             mealType: mealType,
             loggedAt: day,
           );
-      // Online → analyze now; offline → SyncService skips silently and
-      // the row stays in the pending_photo queue with its badge.
-      unawaited(ref.read(syncServiceProvider).syncNow(trigger: 'photo_logged'));
-      if (mounted) _snack('Foto tersimpan. Analisis AI berjalan saat online.');
+      // Online → analyze now and report the real outcome; offline (or a
+      // server failure) → the row stays queued and the banner shows why.
+      final report =
+          await ref.read(syncServiceProvider).syncNow(trigger: 'photo_logged');
+      if (!mounted) return;
+      if (report.uploadedPhotos > 0) {
+        final log = await ref.read(nutritionDaoProvider).getLog(logId);
+        // Placeholder retired after a multi-item server analysis: the real
+        // per-item rows arrive via pull in the same sync cycle.
+        _snack(log == null || log.isDeleted
+            ? 'Foto dianalisis AI.'
+            : 'Foto dianalisis AI: ${log.name}.');
+      } else if (report.error != null) {
+        _snack('Foto tersimpan, tetapi analisis AI gagal: '
+            '${report.error!.message} '
+            'Foto tetap di antrean dan akan dicoba lagi.');
+      } else if (report.skippedReason == 'offline') {
+        _snack('Foto tersimpan. Menunggu koneksi untuk analisis AI.');
+      } else {
+        _snack('Foto tersimpan. Analisis AI menunggu giliran sinkron.');
+      }
     } catch (e) {
       if (mounted) _snack('Gagal mencatat foto makanan: $e');
     } finally {
@@ -133,6 +150,15 @@ final class _NutritionDashboardState
     final presetsAsync = ref.watch(presetsProvider);
     final target = ref.watch(dailyTargetProvider).value;
     final pendingPhotos = ref.watch(pendingPhotoCountProvider).value ?? 0;
+    final sync = ref.watch(syncStatusProvider).value;
+    final syncing = sync?.isSyncing ?? false;
+    final lastError = sync?.lastError;
+    final bannerSubtitle = syncing
+        ? 'Mengunggah foto untuk analisis AI…'
+        : lastError != null && lastError != 'offline'
+            ? 'Terakhir gagal: $lastError '
+                'Ketuk ikon sinkron untuk mencoba lagi.'
+            : 'Menunggu koneksi untuk analisis AI — akan otomatis diunggah saat online.';
 
     final logs = logsAsync.value ?? const <NutritionLog>[];
     final totals = (
@@ -254,10 +280,20 @@ final class _NutritionDashboardState
           Card(
             color: theme.colorScheme.tertiaryContainer,
             child: ListTile(
-              leading: const Icon(Icons.hourglass_top),
+              leading: Icon(syncing
+                  ? Icons.cloud_upload_outlined
+                  : Icons.hourglass_top),
               title: Text('$pendingPhotos foto menunggu analisis AI'),
-              subtitle: const Text(
-                  'Menunggu koneksi untuk analisis AI — akan otomatis diunggah saat online.'),
+              subtitle: Text(bannerSubtitle),
+              trailing: IconButton(
+                tooltip: 'Coba unggah sekarang',
+                icon: const Icon(Icons.sync),
+                onPressed: syncing
+                    ? null
+                    : () => unawaited(ref
+                        .read(syncServiceProvider)
+                        .syncNow(trigger: 'nutrition_retry')),
+              ),
             ),
           ),
         ],
@@ -414,7 +450,7 @@ final class _NutritionDashboardState
                           subtitle: Text(
                             '${_fmtNum(log.grams)} g · ${_fmtNum(log.caloriesKcal)} kkal · '
                             'P${_fmtNum(log.proteinG)} C${_fmtNum(log.carbsG)} L${_fmtNum(log.fatG)}'
-                            '${log.syncStatus == NutritionSyncStatus.pendingPhoto ? '\nMenunggu koneksi untuk analisis AI' : ''}',
+                            '${_photoWaitingLabel(log)}',
                           ),
                           trailing: IconButton(
                             tooltip: 'Hapus',
@@ -436,6 +472,17 @@ final class _NutritionDashboardState
         const SizedBox(height: 80),
       ],
     );
+  }
+
+  String _photoWaitingLabel(NutritionLog log) {
+    if (log.syncStatus == NutritionSyncStatus.pendingPhoto) {
+      return '\nMenunggu koneksi untuk analisis AI';
+    }
+    if (log.syncStatus == NutritionSyncStatus.failed &&
+        log.source == NutritionSource.photoAi) {
+      return '\nAnalisis AI gagal — akan dicoba lagi saat sinkron';
+    }
+    return '';
   }
 
   Widget _leading(NutritionLog log) {

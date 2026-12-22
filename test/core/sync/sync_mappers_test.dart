@@ -85,6 +85,56 @@ void main() {
       expect(r.proteinG, 25.0);
     });
 
+    test('deployed BE multi-item shape: logs[] + items + total', () {
+      // Real capture from gymrat.lithonusa.com (trimmed): the BE creates
+      // one server log per item and answers with Indonesian keys.
+      final r = parseAnalyzePhotoResponse({
+        'logs': [
+          {
+            'id': 'srv-1',
+            'food_name': 'nasi putih',
+            'estimasi_gram': 150,
+            'kalori_kkal': 195,
+            'protein_g': 4.3,
+            'karbohidrat_g': 42.8,
+            'lemak_g': 0.5,
+            'photo_analysis': {
+              'items': [
+                {'nama_makanan': 'nasi putih', 'kalori_kkal': 195},
+                {'nama_makanan': 'ayam goreng', 'kalori_kkal': 192},
+              ],
+              'total': {
+                'estimasi_gram': 225,
+                'kalori_kkal': 387,
+                'protein_g': 22.8,
+                'karbohidrat_g': 42.8,
+                'lemak_g': 13,
+              },
+            },
+          },
+          {'id': 'srv-2', 'food_name': 'ayam goreng'},
+        ],
+        'items': [
+          {'nama_makanan': 'nasi putih', 'kalori_kkal': 195},
+          {'nama_makanan': 'ayam goreng', 'kalori_kkal': 192},
+        ],
+        'total': {
+          'estimasi_gram': 225,
+          'kalori_kkal': 387,
+          'protein_g': 22.8,
+          'karbohidrat_g': 42.8,
+          'lemak_g': 13,
+        },
+      })!;
+      expect(r.name, 'nasi putih, ayam goreng');
+      expect(r.grams, 225.0);
+      expect(r.caloriesKcal, 387.0);
+      expect(r.proteinG, 22.8);
+      expect(r.carbsG, 42.8);
+      expect(r.fatG, 13.0);
+      expect(r.remoteLogIds, ['srv-1', 'srv-2']);
+    });
+
     test('no usable name → null (local row stays pending_photo)', () {
       expect(parseAnalyzePhotoResponse({'calories_kcal': 100}), isNull);
       expect(parseAnalyzePhotoResponse('nope'), isNull);
