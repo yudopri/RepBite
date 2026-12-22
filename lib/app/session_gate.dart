@@ -101,6 +101,12 @@ final class _Splash extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Image.asset(
+                'assets/images/logo.png',
+                width: 176,
+                semanticLabel: 'RepBite',
+              ),
+              const SizedBox(height: 24),
               const CircularProgressIndicator(),
               if (message != null) ...[
                 const SizedBox(height: 16),

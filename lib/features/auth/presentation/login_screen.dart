@@ -82,14 +82,14 @@ final class _LoginScreenState extends ConsumerState<LoginScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.fitness_center, size: 72, color: theme.colorScheme.primary),
-                const SizedBox(height: 16),
-                Text(
-                  'RepBite',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold),
+                Center(
+                  child: Image.asset(
+                    'assets/images/logo.png',
+                    width: 240,
+                    semanticLabel: 'RepBite — Track, Train, Eat Better',
+                  ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 16),
                 Text(
                   'Catat latihan & makananmu — tetap bisa dipakai 100% offline, '
                   'tersinkron otomatis ke server pribadimu saat online.',

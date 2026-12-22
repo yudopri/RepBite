@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 final class AppTheme {
   AppTheme._();
 
-  static const _seed = Color(0xFFB7E04B); // gym "energy" lime on near-black
+  static const _seed = Color(0xFF1E9BF0); // electric azure swoosh from the RepBite logo on near-black
 
   static ThemeData dark() {
     final scheme = ColorScheme.fromSeed(
