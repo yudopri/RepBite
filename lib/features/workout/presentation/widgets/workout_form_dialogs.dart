@@ -5,6 +5,7 @@ import 'package:repbite/core/constants/db_constants.dart';
 import 'package:repbite/core/database/app_database.dart';
 import 'package:repbite/core/providers/app_providers.dart';
 import 'package:repbite/core/utils/id_generator.dart';
+import 'package:repbite/features/workout/data/exercise_catalog.dart';
 
 /// Minimal template editors (split → day → exercise) as dialogs.
 /// Editing a template never rewrites history (set_logs are snapshots).
@@ -164,7 +165,30 @@ Future<void> showExerciseForm(
   WidgetRef ref, {
   required String workoutDayId,
   Exercise? existing,
-}) {
+}) async {
+  // Names already used in templates become one-tap shortcuts ("Gerakanmu")
+  // at the top of the picker, so repeat picks never need typing either.
+  // A load failure must not block the form — the static catalog still works.
+  var recent = const <ExerciseCatalogItem>[];
+  try {
+    final all = await ref.read(splitDaoProvider).getAllExercises();
+    final seen = <String>{};
+    recent = [
+      for (final ex in all)
+        if (seen.add(ex.name.trim().toLowerCase()))
+          ExerciseCatalogItem(
+            name: ex.name,
+            muscleGroup: MuscleGroup.values.contains(ex.muscleGroup)
+                ? ex.muscleGroup!
+                : MuscleGroup.other,
+            equipment: findInExerciseCatalog(ex.name)?.equipment ?? 'Gerakanmu',
+          ),
+    ];
+  } catch (_) {
+    recent = const <ExerciseCatalogItem>[];
+  }
+  if (!context.mounted) return;
+
   final name = TextEditingController(text: existing?.name ?? '');
   final sets = TextEditingController(text: '${existing?.targetSets ?? 3}');
   final repsMin = TextEditingController(text: '${existing?.targetRepsMin ?? 6}');
@@ -195,22 +219,38 @@ Future<void> showExerciseForm(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Read-only on purpose: the name is picked from the catalog
+              // (or "Gerakanmu" shortcuts), never typed by hand. Tapping
+              // the field opens the picker; picking sets name + muscle.
               TextField(
                 controller: name,
-                autofocus: existing == null,
+                readOnly: true,
+                enableInteractiveSelection: false,
                 decoration: InputDecoration(
-                  labelText: 'Nama gerakan',
+                  labelText: 'Gerakan / alat',
+                  hintText: 'Pilih dari katalog',
                   errorText: nameError,
+                  suffixIcon: const Icon(Icons.list),
                 ),
-                onChanged: (_) {
-                  if (nameError != null) setDialogState(() => nameError = null);
+                onTap: () async {
+                  final picked = await _showExercisePicker(
+                    context,
+                    selectedName: name.text.trim().isEmpty ? null : name.text.trim(),
+                    recent: recent,
+                  );
+                  if (picked == null || !context.mounted) return;
+                  setDialogState(() {
+                    name.text = picked.name;
+                    muscle = picked.muscleGroup;
+                    nameError = null;
+                  });
                 },
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: MuscleGroup.values.contains(muscle) ? muscle : MuscleGroup.other,
                 decoration: const InputDecoration(labelText: 'Kelompok otot'),
-                items: MuscleGroup.values.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
+                items: MuscleGroup.values.map((m) => DropdownMenuItem(value: m, child: Text(muscleGroupLabel(m)))).toList(),
                 onChanged: (v) => setDialogState(() => muscle = v ?? MuscleGroup.other),
               ),
               numField('Target set', sets),
@@ -228,7 +268,7 @@ Future<void> showExerciseForm(
             onPressed: () async {
               final trimmed = name.text.trim();
               if (trimmed.isEmpty) {
-                setDialogState(() => nameError = 'Nama gerakan wajib diisi.');
+                setDialogState(() => nameError = 'Pilih gerakan dari katalog.');
                 return;
               }
               // Accept Indonesian decimal commas ("2,5") as well as dots.
@@ -270,6 +310,129 @@ Future<void> showExerciseForm(
           ),
         ],
       ),
+    ),
+  );
+}
+
+/// Tap-to-pick catalog dialog for the exercise name.
+///
+/// Two no-typing paths: the "Gerakanmu" shortcuts (names already in the
+/// user's templates) and muscle-group chips that filter the static
+/// catalog. The search field is only an optional filter aid for finding
+/// an item in a long list — a name can never be saved from it directly.
+Future<ExerciseCatalogItem?> _showExercisePicker(
+  BuildContext context, {
+  required String? selectedName,
+  required List<ExerciseCatalogItem> recent,
+}) {
+  final search = TextEditingController();
+  String? muscleFilter;
+  final selectedLower = selectedName?.toLowerCase();
+
+  return showDialog<ExerciseCatalogItem>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setPickerState) {
+        final query = search.text;
+        final showRecent =
+            query.trim().isEmpty && muscleFilter == null && recent.isNotEmpty;
+        final recentNames = {
+          for (final item in recent) item.name.toLowerCase(),
+        };
+        final items = filterExerciseCatalog(
+          query: query,
+          muscleGroup: muscleFilter,
+        ).where(
+          (item) => !showRecent || !recentNames.contains(item.name.toLowerCase()),
+        ).toList();
+
+        Widget tile(ExerciseCatalogItem item) => ListTile(
+              dense: true,
+              title: Text(item.name),
+              subtitle: Text(item.subtitle),
+              trailing: selectedLower == item.name.toLowerCase()
+                  ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
+                  : null,
+              onTap: () => Navigator.pop(context, item),
+            );
+
+        return AlertDialog(
+          title: const Text('Pilih gerakan'),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: MediaQuery.of(context).size.height * 0.65,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: search,
+                  decoration: InputDecoration(
+                    labelText: 'Cari (opsional)',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () => setPickerState(search.clear),
+                          ),
+                  ),
+                  onChanged: (_) => setPickerState(() {}),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Semua'),
+                        selected: muscleFilter == null,
+                        onSelected: (_) => setPickerState(() => muscleFilter = null),
+                      ),
+                      for (final m in MuscleGroup.values
+                          .where((m) => m != MuscleGroup.other)) ...[
+                        const SizedBox(width: 6),
+                        ChoiceChip(
+                          label: Text(muscleGroupLabel(m)),
+                          selected: muscleFilter == m,
+                          onSelected: (_) => setPickerState(() => muscleFilter = m),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: items.isEmpty && !showRecent
+                      ? const Center(child: Text('Tidak ada gerakan yang cocok.'))
+                      : ListView(
+                          children: [
+                            if (showRecent) ...[
+                              const Padding(
+                                padding: EdgeInsets.only(top: 4, bottom: 4),
+                                child: Text('Gerakanmu'),
+                              ),
+                              for (final item in recent) tile(item),
+                              const Divider(),
+                              const Padding(
+                                padding: EdgeInsets.only(top: 4, bottom: 4),
+                                child: Text('Katalog'),
+                              ),
+                            ],
+                            for (final item in items) tile(item),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Batal'),
+            ),
+          ],
+        );
+      },
     ),
   );
 }

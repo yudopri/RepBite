@@ -80,6 +80,16 @@ class SplitDao extends DatabaseAccessor<AppDatabase> with _$SplitDaoMixin {
         .get();
   }
 
+  /// Every (non-deleted) planned exercise, newest first — feeds the
+  /// "Gerakanmu" shortcuts at the top of the exercise picker so names
+  /// already used in templates can be re-picked with one tap.
+  Future<List<Exercise>> getAllExercises() {
+    return (select(exercises)
+          ..where((t) => t.isDeleted.equals(false))
+          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+        .get();
+  }
+
   Future<List<WorkoutDay>> getDaysForSplit(String splitId) {
     return (select(workoutDays)
           ..where((t) => t.splitId.equals(splitId) & t.isDeleted.equals(false))
